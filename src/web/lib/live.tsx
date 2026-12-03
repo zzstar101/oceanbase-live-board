@@ -3,6 +3,7 @@
 // 导致涨分标记下一次轮询就消失）。
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { filterPreliminaryBoards } from '../../shared/preliminary.ts';
 import type { Snapshot } from '../../shared/types.ts';
 import { diffSnapshots, type Change } from '../../shared/insights.ts';
 import { fetchSnapshot, streamUrl, type SnapshotResult } from './api.ts';
@@ -41,9 +42,9 @@ async function decodeFrame(data: ArrayBuffer | string): Promise<Snapshot> {
   return (await new Response(stream).json()) as Snapshot;
 }
 
-/** 旧版 BoardHub 可能仍在推送加赛题混进普通赛道的快照；页面侧兜底过滤。 */
-function withoutPlayoffBoard(snap: Snapshot): Snapshot {
-  const boards = snap.boards.filter((b) => b.questionId !== 600081);
+/** 旧版 BoardHub 可能仍在推送加赛题/决赛题混进普通赛道的快照；页面侧兜底过滤。 */
+function onlyPreliminaryBoards(snap: Snapshot): Snapshot {
+  const boards = filterPreliminaryBoards(snap.boards, snap.campId);
   return boards.length === snap.boards.length ? snap : { ...snap, boards };
 }
 
@@ -58,7 +59,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       const force = forceNext.current;
       forceNext.current = false;
       const res = await fetchSnapshot(force);
-      return { ...res, snap: withoutPlayoffBoard(res.snap) };
+      return { ...res, snap: onlyPreliminaryBoards(res.snap) };
     },
     // 推送连着时轮询只做兜底；静态快照 CI 每 10 分钟才更新
     refetchInterval: (q) => (stream === 'open' || q.state.data?.source === 'static' ? 60_000 : 15_000),
@@ -89,7 +90,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       };
       ws.onmessage = async (ev) => {
         try {
-          const snap = withoutPlayoffBoard(await decodeFrame(ev.data as ArrayBuffer | string));
+          const snap = onlyPreliminaryBoards(await decodeFrame(ev.data as ArrayBuffer | string));
           // 丢弃比手上更旧的推送（例如服务端在无人在线期间留下的旧快照）
           const cur = qc.getQueryData<SnapshotResult>(QUERY_KEY);
           if (cur && Date.parse(snap.generatedAt) < Date.parse(cur.snap.generatedAt)) return;

@@ -73,16 +73,16 @@ url = "https://board.nerv-base.com/api/mcp"
 | 工具 | 参数 | 用途 |
 | --- | --- | --- |
 | `oceanbase_list_boards` | `{}` | 发现榜单 ID、名称、来源、时效与预测赛题 ID `predictionBoardId` |
-| `oceanbase_query_leaderboard` | `{ boardId: string, query?: string, province?: string, offset?: number, limit?: number }` | 按队伍、学校搜索，按省份筛选；`offset` 默认 0，`limit` 默认 20、最大 100 |
-| `oceanbase_get_team` | `{ groupId: number }` | 按数字队伍 ID 关联初赛各赛题与加赛成绩 |
-| `oceanbase_analyze_cutoff` | `{ boardId: string, rank?: number, groupId?: number, province?: string }` | 分数线与队伍差距；初赛默认第 100 名，加赛默认第 50 名 |
+| `oceanbase_query_leaderboard` | `{ boardId: string, query?: string, province?: string, offset?: number, limit?: number }` | 按队伍、学校搜索，按省份筛选（支持初赛、加赛与决赛）；`offset` 默认 0，`limit` 默认 20、最大 100 |
+| `oceanbase_get_team` | `{ groupId: number }` | 按数字队伍 ID 关联初赛各赛题、加赛与决赛成绩 |
+| `oceanbase_analyze_cutoff` | `{ boardId: string, rank?: number, groupId?: number, province?: string }` | 分数线与队伍差距；初赛默认第 100 名，加赛默认第 50 名，决赛默认第 10 名 |
 | `oceanbase_predict_score_time` | `{ boardId: string, submittedAt: string }` | 按赛题估计出分时刻与 80% 区间；提交时间使用带时区的 ISO 格式 |
 
 ### 榜单与赛题 ID
 
-查询榜单的 `boardId`：初赛总榜 `total`、初赛赛题 `q600071` 等，以及加赛 `playoff-combined` / `playoff-performance` / `playoff-prompt`。
+查询榜单的 `boardId`：初赛总榜 `total`、初赛赛题 `q600071` 等、加赛 `playoff-combined` / `playoff-performance` / `playoff-prompt`，以及决赛 `finals-total` / `finals-performance` / `finals-prompt`（未开榜时返回 `status: "not_published"`）。
 
-预测的 `boardId` 使用**赛题 qID**：初赛 `q600071` 等、加赛 `q600081`。三种加赛榜共用 `q600081` 赛题的 ETA 模型，总榜不提供 ETA。可从 `oceanbase_list_boards` 的 `predictionBoardId` 获取对应预测 ID。
+预测的 `boardId` 使用**赛题 qID**：初赛 `q600071` 等、加赛 `q600081`。三种加赛榜共用 `q600081` 赛题的 ETA 模型，总榜不提供 ETA，决赛公开榜也不提供 ETA。可从 `oceanbase_list_boards` 的 `predictionBoardId` 获取对应预测 ID。
 
 `province` 使用省份全称（例如 `四川省`），`__none__` 表示未填省份。过滤后保留全局名次并重算省内名次；分数线按所选范围的第 `rank` 行分析。
 
@@ -101,11 +101,11 @@ meta: {
 }
 ```
 
-超过 120 秒或抓取时间未知时标记为 `stale`。榜单同时提供来源 `source`；加赛学校、省份补充信息使用独立缓存，其抓取时间通过 `warnings` 说明。跨榜查询按 `groupId` 关联，最多检查 15 个榜单，`examinedBoards: [{ boardId, meta }]` 记录每个已检查榜单的时效。
+超过 120 秒或抓取时间未知时标记为 `stale`。榜单同时提供来源 `source`；加赛与决赛学校、省份补充信息使用独立缓存，其抓取时间通过 `warnings` 说明。跨榜查询按 `groupId` 关联，最多检查 18 个榜单，`examinedBoards: [{ boardId, meta }]` 记录每个已检查榜单的时效。
 
 ETA 使用赛题的提交时间与评测完成时间构建历史样本，初赛复用现有模型（见 [出分预测](prediction.md)），加赛使用 `q600081` 的赛题样本。暂无样本时显示**“暂无出分样本”**（`insufficient_data`），1–2 条样本时显示“出分样本不足 3 条”；至少 3 条有效样本且数据状态就绪后，返回预计出分时刻与 **80% 区间**。`lowMs` / `highMs` 为预测区间字段。数据时效与样本准备状态一并返回。
 
-业务结果的 `ok` / `status` 区分成功、空榜 `empty`、未找到 `not_found`、不支持 `unsupported`、上游错误 `upstream_error` 及预测状态。晋级分析依赖缺失或过期赛题时，`promotion.status` 为 `insufficient`，并返回 `missingTracks`、`staleBoards` 与 `dependencies`。
+业务结果的 `ok` / `status` 区分成功、空榜 `empty`、未开榜 `not_published`、未找到 `not_found`、不支持 `unsupported`、上游错误 `upstream_error` 及预测状态。晋级分析依赖缺失或过期赛题时，`promotion.status` 为 `insufficient`，并返回 `missingTracks`、`staleBoards` 与 `dependencies`。
 
 ## 可以这样问
 

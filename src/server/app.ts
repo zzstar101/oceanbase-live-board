@@ -2,10 +2,13 @@
 // 运行时差异（快照来源、推送、访问统计存储）通过 ApiOptions 注入。
 import { Hono, type Context, type Env } from 'hono';
 import { cors } from 'hono/cors';
+import { buildFinalsTeamMeta, buildFinalsTeams, finalsTabTeams } from '../shared/finals.ts';
 import { buildPlayoffTeamMeta, excludePlayoffTop50, mergeInitialPlayoffTeams, mergePlayoffTeams, sortPlayoffTeams, type PlayoffSort, type PlayoffTeamRow } from '../shared/playoff.ts';
+import { PLAYOFF_QUESTION_ID } from '../shared/preliminary.ts';
 import { filterByProvince } from '../shared/province.ts';
-import type { Board, HealthInfo, HitEvent, OnlineInfo, Snapshot, StatsSummary } from '../shared/types.ts';
-import { contentDisposition, csvFilename, playoffTeamsToCsv, rowsToCsv } from './csv.ts';
+import type { Board, FinalsBoardKey, HealthInfo, HitEvent, OnlineInfo, Snapshot, StatsSummary } from '../shared/types.ts';
+import { contentDisposition, csvFilename, finalsTeamsToCsv, playoffTeamsToCsv, rowsToCsv } from './csv.ts';
+import { getFinalsLeaderboard, getFinalsPayload, isFinalsBoardKey } from './finals.ts';
 import { fetchAllPlayoffRows, isPlayoffBoardKey, getPlayoffEntry, getPlayoffInfo, getPlayoffLeaderboard } from './playoff.ts';
 import { clampDays, parseHit, type HitContext } from './visits.ts';
 import { errMsg, getBoard, getConfig, getSnapshot, parseBoardId } from './upstream.ts';
@@ -86,6 +89,47 @@ export function createApi<E extends Env = Env>(opts: ApiOptions<E>) {
     if (!id) return c.json({ error: 'board must be "total" or "q<questionId>"' }, 400);
     const board = await getBoard(id, { force: isForce(c) });
     return c.json(board);
+  });
+
+  // 决赛首屏：公开决赛榜 + 决赛赛题 + 学习部分提测配置
+  api.get('/finals', async (c) => c.json(await getFinalsPayload({ force: isForce(c) })));
+
+  // 决赛导出 CSV：?sort=total|performance|prompt&province=...
+  api.get('/finals/export.csv', async (c) => {
+    const raw = c.req.query('sort') || c.req.query('board') || 'total';
+    if (!isFinalsBoardKey(raw)) return c.json({ error: 'sort must be "total", "performance" or "prompt"' }, 400);
+    const sort: FinalsBoardKey = raw;
+    const force = isForce(c);
+    const [lb, initial, playoffCombined] = await Promise.all([
+      getFinalsLeaderboard({ force }),
+      getSnapshot({ force }).catch(() => null),
+      getPlayoffLeaderboard(PLAYOFF_QUESTION_ID, 'combined', { force, pageNo: 1, pageSize: 100 }).catch(() => null),
+    ]);
+    if (lb.error && !lb.rows.length) return c.json({ error: lb.error }, 502);
+    const meta = buildFinalsTeamMeta(initial?.boards ?? [], playoffCombined?.rows);
+    const teams = buildFinalsTeams(lb.rows, meta);
+    const province = c.req.query('province') || '';
+    const rows = finalsTabTeams(filterByProvince(teams, province), sort);
+    const titles: Record<FinalsBoardKey, string> = {
+      total: '决赛综合榜',
+      performance: '决赛性能榜',
+      prompt: '决赛 Agent Prompt 榜',
+    };
+    const board: Board = {
+      id: `finals-${sort}`,
+      title: titles[sort],
+      kind: 'total',
+      questionId: null,
+      rows: [],
+      error: null,
+      stale: false,
+      reportedTotal: lb.rows.length,
+      source: 'https://open.oceanbase.com/competition/final',
+    };
+    return c.body(finalsTeamsToCsv(rows), 200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': contentDisposition(csvFilename(board, province)),
+    });
   });
 
   // 加赛首屏：入口 + 提测配置 + 题目介绍（600081）

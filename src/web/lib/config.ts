@@ -29,3 +29,4 @@ export const BASEPATH =
 
 /** 静态快照地址（相对页面所在目录） */
 export const STATIC_SNAPSHOT_URL = MODE === 'pages' ? `${BASEPATH.replace(/\/$/, '')}/data/snapshot.json` : '';
+export const STATIC_FINALS_URL = MODE === 'pages' ? `${BASEPATH.replace(/\/$/, '')}/data/finals.json` : '';

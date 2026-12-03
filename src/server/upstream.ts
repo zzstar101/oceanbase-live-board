@@ -9,6 +9,13 @@
 //   * queryTestPlatformScoreList 忽略 pageNum，pageSize 等价于 LIMIT，响应里的 total 只是本次返回条数。
 //   * queryCompetitionScoreList 是真分页（pageNo 生效、total 可信），必须同时带 campId 与 scoreType=0。
 //   * 赛道榜 userId 只是「提交的那个成员」，与总榜的 userId 关联率只有 ~65%；groupId（队伍 id）100% 对得上。
+import {
+  FINAL_LEARNING_QUESTION_ID,
+  PLAYOFF_QUESTION_ID,
+  PRELIMINARY_QUESTION_IDS,
+  filterPreliminaryQuestions,
+  parseIdList,
+} from '../shared/preliminary.ts';
 import type { Board, Row, Snapshot } from '../shared/types.ts';
 
 const API = 'https://openwebapi.oceanbase.com/api/techcamp';
@@ -16,8 +23,7 @@ const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const PAGE_SIZE = 5000;
 
-/** 加赛题：由 playoff/* 接口提供，不能混进普通赛道榜快照。 */
-export const PLAYOFF_QUESTION_ID = 600081;
+export { FINAL_LEARNING_QUESTION_ID, PLAYOFF_QUESTION_ID, PRELIMINARY_QUESTION_IDS };
 
 export interface UpstreamConfig {
   campId: number;
@@ -159,6 +165,14 @@ export interface Question {
   id: number;
   name: string;
   sort: number;
+  introduce?: string | null;
+}
+
+export interface CampDetail {
+  id: number;
+  campName: string;
+  preCompetitionIds: Set<number>;
+  finalCompetitionIds: Set<number>;
 }
 
 /** camp 下的题目（= 各赛道）列表 */
@@ -171,8 +185,24 @@ export async function fetchQuestions(): Promise<Question[]> {
   });
   return ((data?.list || []) as any[])
     .filter((q) => q?.id != null)
-    .map((q) => ({ id: Number(q.id), name: str(q.questionName) || `题目 ${q.id}`, sort: num(q.sort) ?? 0 }))
+    .map((q) => ({
+      id: Number(q.id),
+      name: str(q.questionName) || `题目 ${q.id}`,
+      sort: num(q.sort) ?? 0,
+      introduce: typeof q.introduce === 'string' && q.introduce.trim() ? q.introduce : null,
+    }))
     .sort((a, b) => a.sort - b.sort);
+}
+
+/** camp 配置：用于识别上游明确标注的初赛/决赛题目 ID；只试一次，失败快速降级。 */
+export async function fetchCampDetail(): Promise<CampDetail> {
+  const data = await getJson('/testplatform/camp/queryTestPlatformCampDetail', { campId: config.campId }, 1);
+  return {
+    id: num(data?.id) ?? config.campId,
+    campName: str(data?.campName),
+    preCompetitionIds: parseIdList(data?.preCompetitionIds),
+    finalCompetitionIds: parseIdList(data?.finalCompetitionIds),
+  };
 }
 
 /** 单个赛道榜 */
@@ -241,6 +271,8 @@ export function cached<T>(key: string, loader: () => Promise<T>, ttl: number): P
 
 export const getQuestions = ({ force = false } = {}) => cached('questions', fetchQuestions, force ? 0 : 60_000);
 
+export const getCampDetail = ({ force = false } = {}) => cached('camp:detail', fetchCampDetail, force ? 0 : 300_000);
+
 export const getTotalBoard = ({ force = false } = {}) =>
   cached('board:total', fetchTotalBoard, force ? 0 : config.ttlMs);
 
@@ -282,12 +314,19 @@ const emptyPayload = (e: unknown): Cached<BoardPayload> => ({
   at: 0,
 });
 
-/** 整站快照：总榜 + 全部赛道（赛道按参与人数降序） */
+/** 整站快照：总榜 + 全部初赛赛道（赛道按参与人数降序） */
 export async function getSnapshot({ force = false, groupIdOnly = false } = {}): Promise<Snapshot> {
   const campId = config.campId;
   const totalP = getTotalBoard({ force }).catch(emptyPayload);
-  // 题目列表在赛题上线后会多出加赛题 600081；它没有普通赛道榜，必须排除，否则构建会多一个空榜。
-  const questions = (await getQuestions({ force })).value.filter((q) => q.id !== PLAYOFF_QUESTION_ID);
+  const campDetailP = getCampDetail({ force }).catch(() => null);
+  // 题目列表在赛题上线后会包含加赛 600081、决赛学习 600083 及后续黑客松题目；
+  // 这些题目没有普通赛道榜（queryTestPlatformScoreList 返回 508），必须隔离在初赛快照之外。
+  const [rawQuestions, campDetail] = await Promise.all([getQuestions({ force }), campDetailP]);
+  const questions = filterPreliminaryQuestions(rawQuestions.value, {
+    campId,
+    preCompetitionIds: campDetail?.value.preCompetitionIds,
+    finalCompetitionIds: campDetail?.value.finalCompetitionIds,
+  });
   const [total, ...tracks] = await Promise.all([
     totalP,
     ...questions.map((q) => getTrackBoard(q.id, { force }).catch(emptyPayload)),

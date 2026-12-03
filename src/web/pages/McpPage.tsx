@@ -91,9 +91,9 @@ export function McpPage({ endpoint = MCP_ENDPOINT }: { endpoint?: string }) {
               <h2 id="data-title" className="font-semibold">数据与预测</h2>
               <dl className="mt-5 space-y-5 text-xs leading-6 text-slate-500 dark:text-slate-400">
                 <div><dt className="font-semibold text-slate-700 dark:text-slate-200">数据时间</dt><dd>每次查询返回 fetchedAt、数据年龄与 stale。超过 120 秒或抓取时间未知时标记为 stale，预测状态会同步说明数据时效。</dd></div>
-                <div><dt className="font-semibold text-slate-700 dark:text-slate-200">按赛题估计出分</dt><dd>初赛 q600071 等赛题和加赛 q600081 支持 ETA。三种加赛榜共用 q600081 赛题的预测模型；总榜不提供 ETA。</dd></div>
+                <div><dt className="font-semibold text-slate-700 dark:text-slate-200">按赛题估计出分</dt><dd>初赛 q600071 等赛题和加赛 q600081 支持 ETA。三种加赛榜共用 q600081 赛题的预测模型；总榜不提供 ETA，决赛公开榜也不提供 ETA。</dd></div>
                 <div><dt className="font-semibold text-slate-700 dark:text-slate-200">样本与区间</dt><dd>使用提交时间与评测完成时间构建样本。暂无样本时显示“暂无出分样本”；有效样本齐备后给出预计出分时刻与 80% 区间。</dd></div>
-                <div><dt className="font-semibold text-slate-700 dark:text-slate-200">覆盖哪些数据</dt><dd>初赛总榜、各赛题与三种加赛榜。队伍按 groupId 关联，支持学校、省份筛选、全局名次、省内名次与分数线分析。</dd></div>
+                <div><dt className="font-semibold text-slate-700 dark:text-slate-200">覆盖哪些数据</dt><dd>初赛总榜、各赛题、三种加赛榜以及决赛三榜（finals-total / finals-performance / finals-prompt）。队伍按 groupId 关联，支持学校、省份筛选、全局名次、省内名次与分数线分析。</dd></div>
               </dl>
             </section>
           </aside>
@@ -102,7 +102,7 @@ export function McpPage({ endpoint = MCP_ENDPOINT }: { endpoint?: string }) {
         <section aria-labelledby="tools-title" className="mt-9">
           <div className="mb-5 flex items-baseline gap-3"><span className="font-mono text-xs text-brand-600 dark:text-brand-300">03</span><h2 id="tools-title" className="text-base font-semibold">五个工具，覆盖读榜所需</h2></div>
           <div className="card divide-y divide-slate-100 dark:divide-slate-800">{MCP_TOOLS.map((tool) => <article key={tool.name} className="grid gap-2 p-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:gap-6 sm:px-6"><div className="min-w-0"><h3 className="mb-2 text-sm font-semibold">{tool.title}</h3><p className="break-all font-mono text-xs leading-6 text-brand-700 dark:text-brand-300">{tool.name}</p><code className="break-words text-[11px] leading-6 text-slate-500 dark:text-slate-400">{tool.args}</code></div><p className="text-xs leading-6 text-slate-500 dark:text-slate-400">{tool.description}</p></article>)}</div>
-          <p className="mt-3 break-words text-xs leading-6 text-slate-500 dark:text-slate-400">查询 boardId：total、q600071 等赛题 ID、playoff-combined、playoff-performance、playoff-prompt。预测 boardId 使用赛题 qID（加赛为 q600081），可从发现结果的 predictionBoardId 获取。省份用全称；__none__ 表示未填。</p>
+          <p className="mt-3 break-words text-xs leading-6 text-slate-500 dark:text-slate-400">查询 boardId：total、q600071 等赛题 ID、playoff-combined、playoff-performance、playoff-prompt、finals-total、finals-performance、finals-prompt。预测 boardId 使用赛题 qID（加赛为 q600081），可从发现结果的 predictionBoardId 获取。省份用全称；__none__ 表示未填。</p>
         </section>
         <footer className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-slate-200 pt-5 text-xs leading-5 text-slate-500 dark:border-slate-800 dark:text-slate-400">
           <span>官方格式来源</span>{CLIENTS.map((id) => <a key={id} className="text-brand-600 hover:underline dark:text-brand-300" href={configs[id].source} target="_blank" rel="noreferrer">{configs[id].label} ↗</a>)}

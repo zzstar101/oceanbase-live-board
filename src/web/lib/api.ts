@@ -1,6 +1,6 @@
 import type { PlayoffSort } from '../../shared/playoff.ts';
-import type { HitEvent, PlayoffBoardKey, PlayoffInfo, PlayoffLeaderboard, Snapshot, StatsSummary } from '../../shared/types.ts';
-import { API_BASE, IS_LOCAL, MODE, STATIC_SNAPSHOT_URL } from './config.ts';
+import type { FinalsBoardKey, FinalsPayload, HitEvent, PlayoffBoardKey, PlayoffInfo, PlayoffLeaderboard, Snapshot, StatsSummary } from '../../shared/types.ts';
+import { API_BASE, IS_LOCAL, MODE, STATIC_FINALS_URL, STATIC_SNAPSHOT_URL } from './config.ts';
 
 export type SnapshotSource = 'live' | 'push' | 'static';
 
@@ -63,10 +63,28 @@ export function playoffCsvUrl(sort: PlayoffSort, province: string) {
   return `${API_BASE}/api/playoff/export.csv?${u}`;
 }
 
+/** 决赛合并 CSV：服务端补齐省份/导师/晋级路径后导出；sort 决定行顺序。 */
+export function finalsCsvUrl(sort: FinalsBoardKey, province: string) {
+  const u = new URLSearchParams({ sort });
+  if (province) u.set('province', province);
+  return `${API_BASE}/api/finals/export.csv?${u}`;
+}
+
 export const streamUrl = () => {
   const base = API_BASE || location.origin;
   return base.replace(/^http/, 'ws') + '/api/stream';
 };
+
+/** 决赛首屏数据：公开榜单、决赛赛题、学习部分配置；Pages 模式失败时回退到静态快照。 */
+export async function fetchFinalsPayload(force = false): Promise<FinalsPayload> {
+  const url = `${API_BASE}/api/finals${force ? '?force=1' : ''}`;
+  try {
+    return await getJson<FinalsPayload>(url, { cache: 'no-store' }, MODE === 'pages' ? 12_000 : 25_000);
+  } catch (err) {
+    if (MODE !== 'pages' || !STATIC_FINALS_URL) throw err;
+    return await getJson<FinalsPayload>(`${STATIC_FINALS_URL}?t=${Date.now()}`, { cache: 'no-store' });
+  }
+}
 
 /** 加赛首屏信息：入口、提测配置、题目介绍 */
 export function fetchPlayoffInfo(force = false) {

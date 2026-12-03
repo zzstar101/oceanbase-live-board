@@ -12,7 +12,7 @@ import { boardRoute, type BoardSearch } from '../router.tsx';
 
 export function BoardPage() {
   const search = boardRoute.useSearch();
-  const navigate = useNavigate({ from: '/' });
+  const navigate = useNavigate({ from: '/preliminary' });
   const { data, error } = useLive();
   const snap = data?.snap;
 

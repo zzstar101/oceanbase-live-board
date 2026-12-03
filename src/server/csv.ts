@@ -1,4 +1,5 @@
 // 榜单 → CSV（本地服务、Worker 共用；旧实现复制了 3 份且漏了省份列、没转义 \r）
+import type { FinalsTeamRow } from '../shared/finals.ts';
 import type { PlayoffTeamRow } from '../shared/playoff.ts';
 import { NO_PROVINCE } from '../shared/province.ts';
 import type { Board, Row } from '../shared/types.ts';
@@ -94,6 +95,69 @@ export function playoffTeamsToCsv(rows: PlayoffTeamRow[]): string {
         r.totalScore,
         r.submittedAt == null ? '' : new Date(r.submittedAt).toISOString(),
         r.evaluatedAt == null ? '' : new Date(r.evaluatedAt).toISOString(),
+        r.groupId,
+      ]
+        .map(esc)
+        .join(','),
+    );
+  }
+  return '\ufeff' + lines.join('\r\n') + '\r\n';
+}
+
+export const FINALS_CSV_HEAD = [
+  'rank',
+  'team',
+  'school',
+  'advisor',
+  'province',
+  'qualPath',
+  'totalScore',
+  'learningScore',
+  'hackathonScore',
+  'performanceRaw',
+  'performanceRank',
+  'performancePointsEst',
+  'promptRaw',
+  'promptRank',
+  'promptPointsEst',
+  'preliminaryRank',
+  'preliminaryScore',
+  'playoffRank',
+  'playoffTotalScore',
+  'groupId',
+] as const;
+
+const QUAL_PATH_LABEL: Record<FinalsTeamRow['qualPath'], string> = {
+  preliminary: '初赛直通',
+  playoff: '加赛晋级',
+  unknown: '',
+};
+
+/** 决赛导出 CSV：含综合/学习/黑客松分、性能与 Prompt 原始分/名次/参考排名分及晋级路径。 */
+export function finalsTeamsToCsv(rows: FinalsTeamRow[]): string {
+  const lines = [FINALS_CSV_HEAD.join(',')];
+  for (const r of rows) {
+    lines.push(
+      [
+        r.rank,
+        text(r.name),
+        text(r.school),
+        text(r.advisor),
+        text(r.province),
+        QUAL_PATH_LABEL[r.qualPath],
+        r.totalScore,
+        r.learningScore,
+        r.hackathonScore,
+        r.performanceRaw,
+        r.performanceRank,
+        r.performancePointsEst,
+        r.promptRaw,
+        r.promptRank,
+        r.promptPointsEst,
+        r.preliminaryRank,
+        r.preliminaryScore,
+        r.playoffRank,
+        r.playoffTotalScore,
         r.groupId,
       ]
         .map(esc)

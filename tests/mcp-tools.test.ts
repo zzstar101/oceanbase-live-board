@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
 import { registerBoardTools, type McpDataSource } from '../src/server/mcp-tools.ts';
-import type { Board, PlayoffLeaderboard, PlayoffRow, Row, Snapshot } from '../src/shared/types.ts';
+import type { Board, FinalsLeaderboard, FinalsRow, PlayoffLeaderboard, PlayoffRow, Row, Snapshot } from '../src/shared/types.ts';
 
 const NOW = Date.parse('2026-11-09T04:20:00Z');
 const iso = (t: number) => new Date(t).toISOString();
@@ -10,13 +10,39 @@ const row = (p: Partial<Row> = {}): Row => ({ rank: 1, name: '队一', school: '
 const board = (p: Partial<Board> = {}): Board => ({ id: 'total', title: '总榜', kind: 'total', questionId: null, rows: [row()], error: null, stale: false, reportedTotal: 1, source: 'https://open.oceanbase.com/competition/armory', ...p });
 const playoffRow = (p: Partial<PlayoffRow> = {}): PlayoffRow => ({ groupId: 1, groupName: '队一', performance: 20, performancePoints: 50, performanceRank: 1, promptRawScore: 80, promptPoints: 40, promptRank: 1, combinedRank: 1, playoffScore: 90, preliminaryScore: 100, totalScore: 190, submittedAt: NOW - 60000, ...p });
 const playoff = (key: 'combined' | 'performance' | 'prompt', p: Partial<PlayoffLeaderboard> = {}): PlayoffLeaderboard => ({ board: key, provisional: true, activityCode: null, resultSequence: 1, total: 1, pageNo: 1, pageSize: 100, rows: [playoffRow()], performanceTop: [], promptTop: [], error: null, stale: false, at: NOW - 1000, ...p });
+const finalsRow = (p: Partial<FinalsRow> = {}): FinalsRow => ({
+  rank: 1,
+  groupId: 1,
+  groupName: '队一',
+  schoolNames: ['北京大学'],
+  totalScore: 112.5,
+  learningScore: 36,
+  hackathonScore: 76.5,
+  performanceRaw: '9876.543210',
+  performanceScore: 9876.54321,
+  promptRaw: '92.5',
+  promptScore: 92.5,
+  ...p,
+});
+const finals = (p: Partial<FinalsLeaderboard> = {}): FinalsLeaderboard => ({
+  campId: 21,
+  published: true,
+  rows: [finalsRow()],
+  error: null,
+  stale: false,
+  at: NOW - 1000,
+  ...p,
+});
 const samples = () => Array.from({ length: 12 }, (_, i) => row({ groupId: i + 1, rank: i + 1, bestSubmit: iso(NOW - (14 - i) * 60000), updated: iso(NOW - (13 - i) * 60000) }));
 function source(boards = [board(), board({ id: 'q600071', title: '赛道', kind: 'track', questionId: 600071, rows: samples() })], overrides: Partial<McpDataSource> = {}): McpDataSource {
   return {
     getSnapshot: async (): Promise<Snapshot> => ({ campId: 21, generatedAt: iso(NOW), boards }),
     getBoardFetchedAt: async () => NOW - 1000,
     getPlayoffEntry: async () => ({ value: { campId: 21, questionId: 600081, questionName: '加赛', startsAt: NOW - 1200000, endsAt: NOW + 3600000, phase: 'ONGOING' }, stale: false, error: null, at: NOW - 1000 }),
-    getPlayoffLeaderboard: async (_qid, key) => playoff(key), now: () => NOW, ...overrides,
+    getPlayoffLeaderboard: async (_qid, key) => playoff(key),
+    getFinalsLeaderboard: async () => finals(),
+    now: () => NOW,
+    ...overrides,
   };
 }
 const clients: Client[] = [];
@@ -38,7 +64,7 @@ async function call(client: Client, name: string, args: Record<string, unknown> 
 }
 
 describe('public read-only MCP tools', () => {
-  test('discovers all preliminary and three playoff boards with strict schemas and annotations', async () => {
+  test('discovers all preliminary, playoff, and finals boards with strict schemas and annotations', async () => {
     const client = await connect(source([board(), ...Array.from({ length: 11 }, (_, i) => board({ id: `q${600100 + i}`, kind: 'track', questionId: 600100 + i }))]));
     const { tools } = await client.listTools();
     expect(tools).toHaveLength(5);
@@ -47,10 +73,14 @@ describe('public read-only MCP tools', () => {
       expect(tool.inputSchema.additionalProperties).toBe(false);
     }
     const out = await call(client, 'list_boards');
-    expect(out.boards).toHaveLength(15);
+    expect(out.boards).toHaveLength(18);
     expect(out.boards.map((b: any) => b.boardId)).toContain('playoff-prompt');
+    expect(out.boards.map((b: any) => b.boardId)).toContain('finals-total');
     for (const id of ['playoff-combined', 'playoff-performance', 'playoff-prompt']) {
       expect(out.boards.find((b: any) => b.boardId === id)).toMatchObject({ supportsPrediction: true, predictionBoardId: 'q600081' });
+    }
+    for (const id of ['finals-total', 'finals-performance', 'finals-prompt']) {
+      expect(out.boards.find((b: any) => b.boardId === id)).toMatchObject({ supportsPrediction: false, predictionBoardId: null, status: 'ok' });
     }
     expect(out.boards.find((b: any) => b.boardId === 'total')).toMatchObject({ supportsPrediction: false, predictionBoardId: null });
     expect(out.boards.find((b: any) => b.boardId === 'q600100')).toMatchObject({ supportsPrediction: true, predictionBoardId: 'q600100' });
@@ -118,7 +148,7 @@ describe('public read-only MCP tools', () => {
     expect(out.entries.map((x: any) => x.boardId)).not.toContain('q600071');
     expect(out.entries.filter((x: any) => x.boardId === 'q600072')).toHaveLength(1);
     expect(out.entries.find((x: any) => x.boardId === 'q600072').row.score).toBe(90);
-    expect(out.entries.length).toBeLessThanOrEqual(15);
+    expect(out.entries.length).toBeLessThanOrEqual(18);
     expect((await call(client, 'get_team', { groupId: 999 })).status).toBe('not_found');
   });
 
@@ -297,5 +327,40 @@ describe('public read-only MCP tools', () => {
       expect((await client.callTool({ name: 'oceanbase_predict_score_time', arguments: { boardId: 'q600071', submittedAt } })).isError).toBe(true);
     }
     expect((await call(client, 'predict_score_time', { boardId: 'q600071', submittedAt: iso(NOW + 3600000) })).status).toBe('refused');
+  });
+
+  test('supports finals boards in both not_published and published states without ETA or advisor leaks', async () => {
+    const unpubClient = await connect(source(undefined, { getFinalsLeaderboard: async () => finals({ published: false, rows: [] }) }));
+    const listed = await call(unpubClient, 'list_boards');
+    expect(listed.status).toBe('ok');
+    expect(listed.boards.find((b: any) => b.boardId === 'finals-total').status).toBe('not_published');
+    expect((await call(unpubClient, 'query_leaderboard', { boardId: 'finals-total' })).status).toBe('not_published');
+    expect((await call(unpubClient, 'analyze_cutoff', { boardId: 'finals-total' })).status).toBe('not_published');
+    expect((await call(unpubClient, 'get_team', { groupId: 1 })).unavailableBoards).toEqual([]);
+
+    const pubRows = [
+      finalsRow({ rank: 1, groupId: 1, groupName: '队一', totalScore: 112.5, performanceRaw: '100.00000009', performanceScore: 100.00000009, promptRaw: '80', promptScore: 80 }),
+      finalsRow({ rank: 2, groupId: 2, groupName: '队二', schoolNames: ['清华大学', '复旦大学'], totalScore: 110, learningScore: 34, hackathonScore: 76, performanceRaw: '100.0000001', performanceScore: 100.0000001, promptRaw: null, promptScore: null }),
+    ];
+    const pubClient = await connect(source(
+      [board({ rows: [row({ groupId: 1, advisor: 'SecretAdvisor' }), row({ groupId: 2, rank: 2, province: '上海市', advisor: 'SecretTwo' })] })],
+      { getFinalsLeaderboard: async () => finals({ published: true, rows: pubRows }) },
+    ));
+    const perfOut = await call(pubClient, 'query_leaderboard', { boardId: 'finals-performance' });
+    expect(perfOut.rows.map((r: any) => r.groupId)).toEqual([2, 1]);
+    expect(perfOut.rows[0]).toMatchObject({ rank: 1, performanceRaw: '100.0000001', province: '上海市', school: '清华大学、复旦大学' });
+    expect((await call(pubClient, 'query_leaderboard', { boardId: 'finals-total', query: 'SecretAdvisor' })).total).toBe(0);
+    expect(JSON.stringify(perfOut)).not.toContain('Secret');
+
+    const cutoffOut = await call(pubClient, 'analyze_cutoff', { boardId: 'finals-total' });
+    expect(cutoffOut.targetRank).toBe(10);
+    const teamOut = await call(pubClient, 'get_team', { groupId: 2 });
+    expect(teamOut.entries.map((e: any) => e.boardId)).toContain('finals-total');
+    expect(teamOut.entries.map((e: any) => e.boardId)).toContain('finals-performance');
+    expect(teamOut.entries.map((e: any) => e.boardId)).not.toContain('finals-prompt');
+
+    for (const id of ['finals-total', 'finals-performance', 'finals-prompt', 'q600083']) {
+      expect((await call(pubClient, 'predict_score_time', { boardId: id, submittedAt: iso(NOW) })).status).toBe('unsupported');
+    }
   });
 });

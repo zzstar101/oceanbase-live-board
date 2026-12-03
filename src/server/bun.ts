@@ -112,6 +112,8 @@ const server: Bun.Server<WsData> = Bun.serve({
   routes: {
     // SPA：所有页面路由都回 index.html（HTML import 由 Bun 原生打包，含 Tailwind 插件，见 bunfig.toml）
     '/': index,
+    '/final': index,
+    '/preliminary': index,
     '/playoff': index,
     '/stats': index,
     '/mcp': index,

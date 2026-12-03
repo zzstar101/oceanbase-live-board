@@ -1,12 +1,32 @@
 import type { CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
+import {
+  FINALS_OFFICIAL_URL,
+  buildFinalsTeamMeta,
+  buildFinalsTeams,
+  finalsTabTeams,
+  finalsTeamToRow,
+  type FinalsTeamRow,
+} from '../shared/finals.ts';
 import { cutoffs, localRanks, nextTier, searchRows } from '../shared/insights.ts';
 import { buildPlayoffTeamMeta, playoffRowToTimingRow } from '../shared/playoff.ts';
+import { filterPreliminaryBoards } from '../shared/preliminary.ts';
 import { predict } from '../shared/predict.ts';
 import { promotionModel } from '../shared/promotion.ts';
 import { filterByProvince } from '../shared/province.ts';
 import { agg, buildTimingModel } from '../shared/timing.ts';
-import type { Board, PlayoffBoardKey, PlayoffEntry, PlayoffLeaderboard, PlayoffRow, Row, Snapshot } from '../shared/types.ts';
+import type {
+  Board,
+  FinalsBoardKey,
+  FinalsLeaderboard,
+  PlayoffBoardKey,
+  PlayoffEntry,
+  PlayoffLeaderboard,
+  PlayoffRow,
+  Row,
+  Snapshot,
+} from '../shared/types.ts';
+import { getFinalsLeaderboard } from './finals.ts';
 import { getPlayoffEntry, getPlayoffLeaderboard } from './playoff.ts';
 import { getSnapshot, type Cached } from './upstream.ts';
 
@@ -15,6 +35,7 @@ export interface McpDataSource {
   getSnapshot(): Promise<Snapshot>;
   getPlayoffEntry(): Promise<Cached<PlayoffEntry>>;
   getPlayoffLeaderboard(questionId: number, board: PlayoffBoardKey): Promise<PlayoffLeaderboard>;
+  getFinalsLeaderboard?(): Promise<FinalsLeaderboard>;
   /** Actual successful-cache time, never the time a snapshot wrapper was generated. Unknown => null. */
   getBoardFetchedAt?(boardId: string): Promise<number | null>;
   now?(): number;
@@ -24,14 +45,21 @@ export const defaultMcpDataSource: McpDataSource = {
   getSnapshot: () => getSnapshot({ groupIdOnly: true }),
   getPlayoffEntry: () => getPlayoffEntry(),
   getPlayoffLeaderboard: (questionId, board) => getPlayoffLeaderboard(questionId, board),
+  getFinalsLeaderboard: () => getFinalsLeaderboard(),
   now: () => Date.now(),
 };
 
 const STALE_MS = 120_000;
-const MAX_BOARDS = 15; // initial total + 11 tracks + 3 playoff boards; bounded team responses
+const MAX_BOARDS = 18; // initial total + 11 tracks + 3 playoff boards + 3 finals boards; bounded team responses
 const PLAYOFF_KEYS: PlayoffBoardKey[] = ['combined', 'performance', 'prompt'];
 const PLAYOFF_TITLES = { combined: '加赛综合榜', performance: '加赛性能榜', prompt: '加赛 Prompt 榜' };
-const boardIdSchema = z.string().max(40).regex(/^(total|q[1-9]\d{0,11}|playoff-(combined|performance|prompt))$/).describe('榜单 ID；先调用 oceanbase_list_boards 发现，例如 total、q600071、playoff-combined');
+const FINALS_KEYS: FinalsBoardKey[] = ['total', 'performance', 'prompt'];
+const FINALS_TITLES: Record<FinalsBoardKey, string> = { total: '决赛综合榜', performance: '决赛性能榜', prompt: '决赛 Agent Prompt 榜' };
+const boardIdSchema = z
+  .string()
+  .max(40)
+  .regex(/^(total|q[1-9]\d{0,11}|playoff-(combined|performance|prompt)|finals-(total|performance|prompt))$/)
+  .describe('榜单 ID；先调用 oceanbase_list_boards 发现，例如 total、q600071、playoff-combined、finals-total');
 const groupIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe('公开队伍 groupId（跨榜唯一关联键）');
 const provinceSchema = z.string().trim().min(1).max(100).describe('省份全称精确匹配，例如 四川省；__none__ 表示未填省份，只对已有公开资料筛选');
 const outputSchema = z.object({ ok: z.boolean(), status: z.string() }).passthrough();
@@ -47,12 +75,14 @@ interface Meta {
   warnings: string[];
 }
 interface LoadedBoard {
-  board: { boardId: string; title: string; kind: string; source: string; scoreMetric: string; questionId: number | null; supportsPrediction: boolean; predictionBoardId: string | null; provisional?: boolean };
+  board: { boardId: string; title: string; kind: string; source: string; scoreMetric: string; questionId: number | null; supportsPrediction: boolean; predictionBoardId: string | null; provisional?: boolean; published?: boolean };
   rows: Row[];
   extras?: Map<Row, PlayoffRow>;
+  finalsExtras?: Map<Row, FinalsTeamRow>;
   meta: Meta;
   reportedTotal: number | null;
   failed: boolean;
+  notPublished?: boolean;
   snapshot?: Snapshot;
 }
 
@@ -79,7 +109,8 @@ async function safely(action: () => Promise<Payload>, now: () => number): Promis
 }
 const missing = (boardId: string): Payload => ({ ok: false, status: 'not_found', boardId, message: '当前公开数据中没有该榜单，请先调用 oceanbase_list_boards。' });
 const unavailable = (b: LoadedBoard): Payload => ({ ok: false, status: 'upstream_error', board: b.board, meta: b.meta, message: '上游未返回可用数据' });
-const preliminary = (snap: Snapshot): Board[] => snap.boards.filter((b) => b.id === 'total' || (/^q[1-9]\d{0,11}$/.test(b.id) && b.questionId !== 600081)).slice(0, MAX_BOARDS - PLAYOFF_KEYS.length);
+const preliminary = (snap: Snapshot): Board[] =>
+  filterPreliminaryBoards(snap.boards, snap.campId).slice(0, MAX_BOARDS - PLAYOFF_KEYS.length - FINALS_KEYS.length);
 
 async function warnMetadataDependencies(meta: Meta, source: McpDataSource, boards: Board[]): Promise<void> {
   const dependencies = await Promise.all(boards.map(async (b) => {
@@ -91,6 +122,43 @@ async function warnMetadataDependencies(meta: Meta, source: McpDataSource, board
 }
 
 async function loadBoard(source: McpDataSource, boardId: string, now: number, existingSnapshot?: Snapshot, requestedQuestionId?: number): Promise<LoadedBoard | null> {
+  if (boardId.startsWith('finals-')) {
+    if (!source.getFinalsLeaderboard) return null;
+    const key = boardId.slice('finals-'.length) as FinalsBoardKey;
+    const data = await source.getFinalsLeaderboard();
+    const snap = existingSnapshot ?? await source.getSnapshot().catch(() => null);
+    const prelimBoards = snap ? preliminary(snap) : [];
+    const cleanBoards = prelimBoards.map((b) => ({
+      ...b,
+      rows: b.rows.map((r) => ({ ...r, advisor: '', userId: null })),
+    }));
+    const teamMeta = buildFinalsTeamMeta(cleanBoards);
+    const teams = data.published ? finalsTabTeams(buildFinalsTeams(data.rows, teamMeta), key) : [];
+    const rows = teams.map((t, i) => finalsTeamToRow(t, key, i));
+    const meta = metadata(data.at, data.stale, Boolean(data.error), source.now?.() ?? Date.now());
+    if (!snap) meta.warnings.push('初赛资料不可用，决赛省份资料未补齐。');
+    if (snap) await warnMetadataDependencies(meta, source, prelimBoards);
+    const failed = Boolean(data.error) && !rows.length;
+    return {
+      board: {
+        boardId,
+        title: FINALS_TITLES[key],
+        kind: 'finals',
+        source: FINALS_OFFICIAL_URL,
+        scoreMetric: key === 'total' ? 'totalScore' : key === 'performance' ? 'performanceRaw' : 'promptRaw',
+        questionId: null,
+        supportsPrediction: false,
+        predictionBoardId: null,
+        published: data.published,
+      },
+      rows,
+      finalsExtras: new Map(rows.map((r, i) => [r, teams[i]!])),
+      meta,
+      reportedTotal: data.rows.length,
+      failed,
+      notPublished: !failed && !data.published,
+    };
+  }
   if (!boardId.startsWith('playoff-')) {
     const snapshot = existingSnapshot ?? await source.getSnapshot();
     const b = preliminary(snapshot).find((b) => b.id === boardId);
@@ -126,7 +194,7 @@ async function loadBoard(source: McpDataSource, boardId: string, now: number, ex
 }
 
 /** Explicit allowlist: internal userId, recordId, advisor and raw upstream errors never escape. */
-function publicRow(r: Row, localRank?: number, extra?: PlayoffRow): Record<string, unknown> {
+function publicRow(r: Row, localRank?: number, extra?: PlayoffRow, finalsExtra?: FinalsTeamRow): Record<string, unknown> {
   return {
     groupId: r.groupId, name: r.name, school: r.school, province: r.province,
     rank: r.rank, ...(localRank != null ? { localRank } : {}), score: r.score,
@@ -134,6 +202,9 @@ function publicRow(r: Row, localRank?: number, extra?: PlayoffRow): Record<strin
     ...(extra ? { performance: extra.performance, performancePoints: extra.performancePoints, performanceRank: extra.performanceRank,
       promptRawScore: extra.promptRawScore, promptPoints: extra.promptPoints, promptRank: extra.promptRank,
       combinedRank: extra.combinedRank, playoffScore: extra.playoffScore, preliminaryScore: extra.preliminaryScore, totalScore: extra.totalScore } : {}),
+    ...(finalsExtra ? { schoolNames: finalsExtra.schoolNames, totalScore: finalsExtra.totalScore, learningScore: finalsExtra.learningScore,
+      hackathonScore: finalsExtra.hackathonScore, performanceRaw: finalsExtra.performanceRaw, performanceRank: finalsExtra.performanceRank,
+      promptRaw: finalsExtra.promptRaw, promptRank: finalsExtra.promptRank } : {}),
   };
 }
 function coverage(b: LoadedBoard) {
@@ -152,49 +223,79 @@ export function registerBoardTools(server: McpServer, source: McpDataSource = de
   const now = () => source.now?.() ?? Date.now();
   const run = (action: () => Promise<Payload>) => safely(action, now);
   server.registerTool('oceanbase_list_boards', {
-    title: '发现 OceanBase 榜单', description: '列出初赛总榜、11 个赛道与加赛三榜的 ID、分数口径、时间与可用性；predictionBoardId 指向各赛题的出分预测入口。',
+    title: '发现 OceanBase 榜单', description: '列出初赛总榜、11 个赛道、加赛三榜与决赛三榜（finals-total / finals-performance / finals-prompt）的 ID、分数口径、时间与可用性；predictionBoardId 指向各赛题的出分预测入口。',
     inputSchema: z.object({}).strict(), outputSchema, annotations,
   }, () => run(async () => {
     const at = now();
     const [snapResult, entryResult] = await Promise.allSettled([source.getSnapshot(), source.getPlayoffEntry()]);
     const snap = snapResult.status === 'fulfilled' ? snapResult.value : null;
-    const ids = [...(snap ? preliminary(snap).map((b) => b.id) : []), ...PLAYOFF_KEYS.map((k) => `playoff-${k}`)];
+    const ids = [
+      ...(snap ? preliminary(snap).map((b) => b.id) : []),
+      ...PLAYOFF_KEYS.map((k) => `playoff-${k}`),
+      ...(source.getFinalsLeaderboard ? FINALS_KEYS.map((k) => `finals-${k}`) : []),
+    ];
     const boards = await Promise.all(ids.map(async (boardId) => {
       try {
         // Keep discovery useful even when another upstream family is down.
         if (boardId.startsWith('playoff-') && entryResult.status === 'rejected') throw new Error('entry unavailable');
         const loaded = await loadBoard(source, boardId, at, snap ?? undefined);
-        return loaded ? { ...loaded.board, status: loaded.failed ? 'upstream_error' : loaded.rows.length ? 'ok' : 'empty', meta: loaded.meta, coverage: coverage(loaded) } : null;
+        if (!loaded) return null;
+        const status = loaded.failed ? 'upstream_error' : loaded.notPublished ? 'not_published' : loaded.rows.length ? 'ok' : 'empty';
+        return { ...loaded.board, status, meta: loaded.meta, coverage: coverage(loaded) };
       } catch {
-        return { boardId, title: PLAYOFF_TITLES[boardId.slice(8) as PlayoffBoardKey] ?? boardId, status: 'upstream_error', supportsPrediction: boardId !== 'total', predictionBoardId: boardId.startsWith('playoff-') ? entryResult.status === 'fulfilled' && entryResult.value.value.questionId > 0 ? `q${entryResult.value.value.questionId}` : null : boardId === 'total' ? null : boardId, meta: metadata(null, true, true, at) };
+        const isFinals = boardId.startsWith('finals-');
+        const isPlayoff = boardId.startsWith('playoff-');
+        const title = isFinals
+          ? FINALS_TITLES[boardId.slice(7) as FinalsBoardKey] ?? boardId
+          : isPlayoff
+            ? PLAYOFF_TITLES[boardId.slice(8) as PlayoffBoardKey] ?? boardId
+            : boardId;
+        return {
+          boardId,
+          title,
+          status: 'upstream_error',
+          supportsPrediction: !isFinals && boardId !== 'total',
+          predictionBoardId: isPlayoff
+            ? entryResult.status === 'fulfilled' && entryResult.value.value.questionId > 0 ? `q${entryResult.value.value.questionId}` : null
+            : isFinals || boardId === 'total' ? null : boardId,
+          meta: metadata(null, true, true, at),
+        };
       }
     }));
     return { ok: true, status: snapResult.status === 'rejected' || boards.some((b) => b?.status === 'upstream_error') ? 'partial' : 'ok', boards: boards.filter(Boolean), warnings: snap ? [] : ['初赛榜单发现失败'], readOnly: true, authentication: 'none' };
   }));
 
   server.registerTool('oceanbase_query_leaderboard', {
-    title: '筛选分页查询榜单', description: '按队伍、学校关键词和省份过滤榜单后分页。limit 默认20最大100；total为筛选后的行数，coverage列明已返回行数与上游总数。rank为榜单名次，localRank为筛选组内同分并列名次。',
+    title: '筛选分页查询榜单', description: '按队伍、学校关键词和省份过滤榜单后分页（支持初赛、加赛与决赛）。limit 默认20最大100；total为筛选后的行数，coverage列明已返回行数与上游总数。rank为榜单名次，localRank为筛选组内同分并列名次。',
     inputSchema: z.object({ boardId: boardIdSchema, query: z.string().trim().max(200).optional().describe('队名/学校/省份等关键词，空格分词且须同时命中'), province: provinceSchema.optional(), offset: z.number().int().min(0).max(1_000_000).default(0), limit: z.number().int().min(1).max(100).default(20) }).strict(), outputSchema, annotations,
   }, (args) => run(async () => {
     const b = await loadBoard(source, args.boardId, now());
     if (!b) return missing(args.boardId);
     if (b.failed) return unavailable(b);
+    if (b.notPublished) {
+      return { ok: true, status: 'not_published', board: b.board, meta: b.meta, coverage: coverage(b),
+        total: 0, offset: args.offset, limit: args.limit, hasMore: false, nextOffset: null, rows: [], message: '决赛做题榜暂未开放' };
+    }
     const rows = scopedRows(b, args.province, args.query);
     const ranks = localRanks(rows);
     const page = rows.slice(args.offset, args.offset + args.limit);
     const hasMore = args.offset + page.length < rows.length;
     return { ok: true, status: rows.length ? 'ok' : 'empty', board: b.board, meta: b.meta, coverage: coverage(b),
       total: rows.length, offset: args.offset, limit: args.limit, hasMore, nextOffset: hasMore ? args.offset + page.length : null,
-      rows: page.map((r) => publicRow(r, ranks.get(r), b.extras?.get(r))) };
+      rows: page.map((r) => publicRow(r, ranks.get(r), b.extras?.get(r), b.finalsExtras?.get(r))) };
   }));
 
   server.registerTool('oceanbase_get_team', {
-    title: '队伍跨榜详情', description: '按 groupId 精确关联初赛与加赛，最多返回15个榜、每榜一条最好成绩；同时列出已查询榜单及数据时间。',
+    title: '队伍跨榜详情', description: '按 groupId 精确关联初赛、加赛与决赛，最多返回18个榜、每榜一条最好成绩；同时列出已查询榜单及数据时间。',
     inputSchema: z.object({ groupId: groupIdSchema }).strict(), outputSchema, annotations,
   }, ({ groupId }) => run(async () => {
     const at = now();
     const snap = await source.getSnapshot().catch(() => null);
-    const ids = [...(snap ? preliminary(snap).map((b) => b.id) : []), ...PLAYOFF_KEYS.map((k) => `playoff-${k}`)].slice(0, MAX_BOARDS);
+    const ids = [
+      ...(snap ? preliminary(snap).map((b) => b.id) : []),
+      ...PLAYOFF_KEYS.map((k) => `playoff-${k}`),
+      ...(source.getFinalsLeaderboard ? FINALS_KEYS.map((k) => `finals-${k}`) : []),
+    ].slice(0, MAX_BOARDS);
     const entries: Record<string, unknown>[] = [];
     const unavailableBoards: string[] = snap ? [] : ['preliminary'];
     const examinedBoards: { boardId: string; meta: Meta }[] = [];
@@ -203,8 +304,9 @@ export function registerBoardTools(server: McpServer, source: McpDataSource = de
         const b = await loadBoard(source, id, at, snap ?? undefined);
         if (b) examinedBoards.push({ boardId: id, meta: b.meta });
         if (!b || b.failed) { unavailableBoards.push(id); return; }
+        if (b.notPublished) return;
         const r = bestGroupRow(b.rows, groupId);
-        if (r) entries.push({ boardId: id, board: b.board, meta: b.meta, row: publicRow(r, undefined, b.extras?.get(r)), coverage: coverage(b) });
+        if (r) entries.push({ boardId: id, board: b.board, meta: b.meta, row: publicRow(r, undefined, b.extras?.get(r), b.finalsExtras?.get(r)), coverage: coverage(b) });
       } catch { unavailableBoards.push(id); }
     }));
     entries.sort((a, b) => ids.indexOf(String(a.boardId)) - ids.indexOf(String(b.boardId)));
@@ -217,16 +319,21 @@ export function registerBoardTools(server: McpServer, source: McpDataSource = de
   }));
 
   server.registerTool('oceanbase_analyze_cutoff', {
-    title: '分析分数线与晋级差距', description: '计算分数线、同分名次和队伍差距。rank默认初赛100、加赛50；province指定时分析省内队伍并重算名次。groupId可选，返回该队差距；人数或有效分数不足时分数线为null。',
+    title: '分析分数线与晋级差距', description: '计算分数线、同分名次和队伍差距。rank默认初赛100、加赛50、决赛10；province指定时分析省内队伍并重算名次。groupId可选，返回该队差距；人数或有效分数不足时分数线为null。',
     inputSchema: z.object({ boardId: boardIdSchema, rank: z.number().int().min(1).max(100000).optional(), groupId: groupIdSchema.optional(), province: provinceSchema.optional() }).strict(), outputSchema, annotations,
   }, (args) => run(async () => {
     const b = await loadBoard(source, args.boardId, now());
     if (!b) return missing(args.boardId);
     if (b.failed) return unavailable(b);
+    const targetRank = args.rank ?? (b.board.kind === 'finals' ? 10 : b.board.kind === 'playoff' ? 50 : 100);
+    if (b.notPublished) {
+      return { ok: true, status: 'not_published', board: b.board, meta: b.meta, coverage: coverage(b), scope: args.province ? 'province' : 'board', province: args.province ?? null,
+        targetRank, cutoffScore: null, availableTeams: 0, team: null, teamStatus: args.groupId == null ? 'not_requested' : 'not_found', gap: null,
+        nextTier: null, promotion: null, cutoffBasis: '按名次排序后第 rank 行的分数', message: '决赛做题榜暂未开放' };
+    }
     const rows = scopedRows(b, args.province);
     const ranks = localRanks(rows);
     const ranked = args.province ? rows.map((r) => ({ ...r, rank: ranks.get(r)! })) : rows;
-    const targetRank = args.rank ?? (b.board.kind === 'playoff' ? 50 : 100);
     const cutoffScore = cutoffs(ranked, [targetRank])[0].score;
     const target = args.groupId == null ? undefined : bestGroupRow(ranked, args.groupId);
     const gap = cutoffScore == null || target?.score == null ? null : Math.max(0, Math.round((cutoffScore - target.score) * 1e6) / 1e6);
@@ -246,15 +353,18 @@ export function registerBoardTools(server: McpServer, source: McpDataSource = de
         : { status: 'ok', fullTotal: model.fullTotal, topTotal: model.topTotal, fullCount: model.fullCount, remainingPlaces: Math.max(0, targetRank - model.fullCount), oneShort: model.oneShort, mismatch: model.mismatch, basis: '各赛道当前最高分之和' };
     }
     return { ok: true, status: rows.length ? 'ok' : 'empty', board: b.board, meta: b.meta, coverage: coverage(b), scope: args.province ? 'province' : 'board', province: args.province ?? null,
-      targetRank, cutoffScore, availableTeams: rows.length, team: target ? publicRow(target) : null, teamStatus: args.groupId == null ? 'not_requested' : target ? 'found' : 'not_found', gap,
+      targetRank, cutoffScore, availableTeams: rows.length, team: target ? publicRow(target, undefined, b.extras?.get(target), b.finalsExtras?.get(target)) : null, teamStatus: args.groupId == null ? 'not_requested' : target ? 'found' : 'not_found', gap,
       nextTier: target ? nextTier(target, ranked) : null, promotion, cutoffBasis: '按名次排序后第 rank 行的分数' };
   }));
 
   server.registerTool('oceanbase_predict_score_time', {
-    title: '赛题耗时与出分预测', description: '按赛题 ID（初赛 q…、加赛 q600081）和提交时刻计算耗时统计与 ETA。加赛三榜共用 q600081 的样本；总榜没有提交维度。至少需要3条有效出分样本和120秒内的榜单缓存。submittedAt 使用带Z或时区偏移的ISO时间。',
+    title: '赛题耗时与出分预测', description: '按赛题 ID（初赛 q…、加赛 q600081）和提交时刻计算耗时统计与 ETA。加赛三榜共用 q600081 的样本；总榜与决赛榜不提供 ETA。至少需要3条有效出分样本和120秒内的榜单缓存。submittedAt 使用带Z或时区偏移的ISO时间。',
     inputSchema: z.object({ boardId: boardIdSchema, submittedAt: z.iso.datetime({ offset: true }).describe('提交时刻，必须明确时区，例如 2026-11-09T12:00:00+08:00') }).strict(), outputSchema, annotations,
   }, ({ boardId, submittedAt }) => run(async () => {
     if (boardId === 'total') return { ok: true, status: 'unsupported', supported: false, boardId, predictionBoardId: null, prediction: null, reason: '总榜没有提交维度' };
+    if (boardId.startsWith('finals-') || boardId === 'q600083') {
+      return { ok: true, status: 'unsupported', supported: false, boardId, predictionBoardId: null, prediction: null, reason: '决赛公开榜无提交与完成时间字段，不提供 ETA' };
+    }
     const alias = boardId.startsWith('playoff-');
     const requestedQuestionId = alias ? undefined : Number(boardId.slice(1));
     let b = alias || boardId === 'q600081'

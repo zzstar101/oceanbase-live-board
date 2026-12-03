@@ -141,9 +141,14 @@ describe('upstream cache', () => {
     expect(zs.rank).toBe(2);
   });
 
-  test('加赛题 600081 出现在题目列表时，不混进普通赛道快照', async () => {
+  test('加赛题 600081 与决赛题 600083 / 黑客松出现在题目列表时，不混进普通赛道快照', async () => {
     const original = upstream.questions;
-    upstream.questions = [...original, { id: 600081, questionName: '轻量向量数据库（MiniVectorDB）', sort: 3 }];
+    upstream.questions = [
+      ...original,
+      { id: 600081, questionName: '轻量向量数据库（MiniVectorDB）', sort: 3 },
+      { id: 600083, questionName: '决赛-学习部分', sort: 0 },
+      { id: 600084, questionName: '决赛-黑客松', sort: 1 },
+    ];
     try {
       const snap = await getSnapshot();
       expect(snap.boards.map((b) => b.id)).toEqual(['total', 'q1']);

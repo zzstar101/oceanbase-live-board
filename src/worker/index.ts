@@ -28,7 +28,7 @@ type HonoEnv = { Bindings: Env };
 const TTL_SECONDS = 12;
 const STALE_SECONDS = 300;
 /** 快照结构/过滤规则变化时递增，避免旧边缘缓存继续下发过期榜单 */
-const CACHE_VERSION = '2';
+const CACHE_VERSION = '3';
 const PUSH_INTERVAL_MS = 15_000;
 /** 推送中枢的快照超过这个年龄就不再直接用（旧实现没检查：没人在线时 alarm 停了，/api/snapshot 会返回几天前的数据） */
 const HUB_MAX_AGE_MS = PUSH_INTERVAL_MS * 3;
@@ -231,9 +231,10 @@ app.get('/api/stream', (c) => hubOf(c.env).fetch(c.req.raw));
 // WebSocket 推送仍由 BoardHub 负责（客户端会过滤掉旧的加赛题空榜）。
 app.get('/api/snapshot', edgeCache());
 app.get('/api/board/:id', edgeCache());
-// 加赛榜：30 秒边缘缓存，120 秒内先回旧数据后台刷新；页面同样是 30 秒轮询。
+// 加赛榜 / 决赛榜：30 秒边缘缓存，120 秒内先回旧数据后台刷新；页面同样是 30 秒轮询。
 app.get('/api/playoff/leaderboard', edgeCache(30, 120));
 app.get('/api/playoff', edgeCache(30, 120));
+app.get('/api/finals', edgeCache(30, 120));
 app.route('/', api);
 
 // 其余请求交给静态资源（wrangler assets；SPA 路由由 not_found_handling 回 index.html）

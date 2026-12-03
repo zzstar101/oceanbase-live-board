@@ -5,7 +5,8 @@ import { cp, mkdir, rm } from 'node:fs/promises';
 import { buildClient } from './build.ts';
 import { renderPagesHtml } from './pages-html.ts';
 import { errMsg, getSnapshot } from '../src/server/upstream.ts';
-import type { Snapshot } from '../src/shared/types.ts';
+import { getFinalsPayload } from '../src/server/finals.ts';
+import type { FinalsPayload, Snapshot } from '../src/shared/types.ts';
 
 const OUT = 'dist/pages';
 const LIVE_ORIGIN = process.env.LIVE_ORIGIN ?? 'https://board.nerv-base.com';
@@ -19,17 +20,26 @@ const htmlPath = `${OUT}/index.html`;
 const html = await Bun.file(htmlPath).text();
 const patched = renderPagesHtml(html, LIVE_ORIGIN);
 await Bun.write(htmlPath, patched);
-// Keep the sharable docs URL a real static entry (200), not the SPA 404 fallback.
-await mkdir(`${OUT}/mcp`, { recursive: true });
-await Bun.write(`${OUT}/mcp/index.html`, renderPagesHtml(html, LIVE_ORIGIN, 1));
+// Keep direct static routes as real 200 entries rather than relying solely on 404.html.
+for (const sub of ['mcp', 'preliminary', 'playoff', 'final']) {
+  await mkdir(`${OUT}/${sub}`, { recursive: true });
+  await Bun.write(`${OUT}/${sub}/index.html`, renderPagesHtml(html, LIVE_ORIGIN, 1));
+}
 // Other SPA routes keep the existing fallback.
 await Bun.write(`${OUT}/404.html`, patched);
 await Bun.write(`${OUT}/.nojekyll`, '');
 
 const t0 = performance.now();
 let snap: Snapshot;
+let finals: FinalsPayload | null = null;
 try {
-  snap = await getSnapshot({ force: true });
+  [snap, finals] = await Promise.all([
+    getSnapshot({ force: true }),
+    getFinalsPayload({ force: true }).catch((err) => {
+      console.warn('! finals snapshot failed:', errMsg(err));
+      return null;
+    }),
+  ]);
 } catch (err) {
   console.error('✘ snapshot failed:', errMsg(err));
   process.exit(1);
@@ -50,6 +60,9 @@ snap.static = {
 };
 await mkdir(`${OUT}/data`, { recursive: true });
 await Bun.write(`${OUT}/data/snapshot.json`, JSON.stringify(snap));
+if (finals) {
+  await Bun.write(`${OUT}/data/finals.json`, JSON.stringify(finals));
+}
 
 const rows = snap.boards.reduce((n, b) => n + b.rows.length, 0);
 console.log(`✔ snapshot: ${snap.boards.length} boards, ${rows} rows, ${fetchMs} ms${broken.length ? `, broken: ${broken.map((b) => b.id).join(',')}` : ''}`);

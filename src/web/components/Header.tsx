@@ -53,17 +53,20 @@ export function Header() {
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-semibold leading-tight">OceanBase 榜单实时看板</span>
             <span className="hidden truncate text-[11px] text-slate-500 sm:block dark:text-slate-400">
-              数据库大赛总榜 · 训练营各赛道 · 省份筛选 · 出分预测
+              决赛实时榜 · 加赛榜 · 初赛各赛道 · 省份筛选
             </span>
           </span>
         </Link>
 
         <nav className="ml-2 hidden items-center gap-1.5 sm:flex" aria-label="页面">
-          <Link to="/" search={{}} className="chip px-2.5 py-1 text-xs" activeProps={{ 'aria-current': 'page' }}>
-            初赛榜单
+          <Link to="/" search={{}} activeOptions={{ exact: true }} className="chip px-2.5 py-1 text-xs" activeProps={{ 'aria-current': 'page' }}>
+            决赛榜
           </Link>
           <Link to="/playoff" search={{}} className="chip px-2.5 py-1 text-xs" activeProps={{ 'aria-current': 'page' }}>
             加赛榜
+          </Link>
+          <Link to="/preliminary" search={{}} className="chip px-2.5 py-1 text-xs" activeProps={{ 'aria-current': 'page' }}>
+            初赛榜单
           </Link>
         </nav>
 
@@ -101,6 +104,20 @@ export function Header() {
           </button>
         </div>
       </div>
+      <nav
+        className="flex items-center gap-1.5 overflow-x-auto border-t border-slate-100 px-4 py-1.5 [scrollbar-width:none] sm:hidden dark:border-slate-800/80"
+        aria-label="移动端阶段导航"
+      >
+        <Link to="/" search={{}} activeOptions={{ exact: true }} className="chip shrink-0 px-2.5 py-1 text-xs" activeProps={{ 'aria-current': 'page' }}>
+          决赛榜
+        </Link>
+        <Link to="/playoff" search={{}} className="chip shrink-0 px-2.5 py-1 text-xs" activeProps={{ 'aria-current': 'page' }}>
+          加赛榜
+        </Link>
+        <Link to="/preliminary" search={{}} className="chip shrink-0 px-2.5 py-1 text-xs" activeProps={{ 'aria-current': 'page' }}>
+          初赛榜单
+        </Link>
+      </nav>
     </header>
   );
 }

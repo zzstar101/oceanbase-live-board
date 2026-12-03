@@ -9,6 +9,8 @@ Bun 本地服务与 Cloudflare Worker 共用同一套 Hono 路由（`src/server/
 | `GET /mcp` | 独立 MCP 文档页；不依赖榜单获取或实时连接，Pages 下指向配置的 `liveOrigin` |
 | `GET /api/snapshot[?force=1]` | 总榜 + 全部赛道（约 1.3 MB，gzip 后约 200 KB）；`X-Source` 头说明来源；所有榜单都为空时 502 |
 | `GET /api/board/<id>` | 单个榜单，`id` = `total` / `q600071` / `600071` |
+| `GET /api/finals` | 决赛首屏：公开决赛榜（`published` / `rows`）、决赛赛题列表（含 `600083`）与学习部分提测配置 |
+| `GET /api/finals/export.csv?sort=total\|performance\|prompt[&province=<省份全称>]` | 决赛导出 CSV（含综合/学习/黑客松分、性能与 Prompt 原始分/名次/参考排名分及晋级路径，按 `groupId` 补齐省份/导师） |
 | `GET /api/playoff` | 加赛首屏：入口、提测配置、题目介绍（`entry` / `submission` / `question`） |
 | `GET /api/playoff/leaderboard?board=combined\|performance\|prompt[&questionId=600081][&pageNo=1&pageSize=100]` | 加赛榜；不传 `questionId` 时服务端从 `playoff/entry` 取；`pageNo` 1–10000，`pageSize` 1–100 |
 | `GET /api/playoff/export.csv?sort=combined\|performance\|prompt[&province=<省份全称>]` | 一题两子题合并 CSV（含初赛第 51 名起的全部队伍）；按 `sort` 排序，学校/省份/导师按 `groupId` 从初赛快照补齐；兼容旧 `board` 参数 |
@@ -32,9 +34,9 @@ Bun 本地服务与 Cloudflare Worker 共用同一套 Hono 路由（`src/server/
 | `oceanbase_analyze_cutoff` | `{ boardId: string, rank?: number, groupId?: number, province?: string }` |
 | `oceanbase_predict_score_time` | `{ boardId: string, submittedAt: string }` |
 
-查询榜单 ID 使用 `total`、`q600071` 等初赛赛题，以及 `playoff-combined` / `playoff-performance` / `playoff-prompt`。分页默认 `offset=0`、`limit=20`，最多 100 条，参数严格校验。队伍跨榜成绩按数字 `groupId` 关联；分数线按所选榜单或省份范围计算。
+查询榜单 ID 使用 `total`、`q600071` 等初赛赛题、`playoff-combined` / `playoff-performance` / `playoff-prompt`，以及决赛 `finals-total` / `finals-performance` / `finals-prompt`。分页默认 `offset=0`、`limit=20`，最多 100 条，参数严格校验。队伍跨榜成绩按数字 `groupId` 关联；分数线按所选榜单或省份范围计算。
 
-预测 `boardId` 使用赛题 qID：初赛 `q600071` 等，加赛 `q600081`；三种加赛榜共用该赛题的 ETA 模型，总榜不提供 ETA。发现工具返回 `predictionBoardId`。暂无样本时显示“暂无出分样本”（`insufficient_data`），至少 3 条有效提交 / 出分样本且数据状态就绪后，返回预计出分时刻与 80% 区间。
+预测 `boardId` 使用赛题 qID：初赛 `q600071` 等，加赛 `q600081`；三种加赛榜共用该赛题的 ETA 模型，总榜不提供 ETA，决赛公开榜也不提供 ETA。发现工具返回 `predictionBoardId`。暂无样本时显示“暂无出分样本”（`insufficient_data`），至少 3 条有效提交 / 出分样本且数据状态就绪后，返回预计出分时刻与 80% 区间。
 
 结果含 `fetchedAt`、数据年龄、`stale` 和告警，响应顶层 `checkedAt` 表示检查时间。超过 120 秒或抓取时间未知时标记为 `stale`。空榜、队伍未找到、上游错误与样本准备情况分别通过业务状态说明。
 
@@ -77,3 +79,16 @@ Bun 本地服务与 Cloudflare Worker 共用同一套 Hono 路由（`src/server/
 - 加赛榜接口在 Worker 边缘缓存 30 秒（stale 120 秒），页面每 30 秒轮询一次，避免开赛后高频请求打满免费额度。
 - 加赛总榜同分按 `submittedAt` 升序破并列（先提交在前），页面名次连续，不显示并列；未提测队伍没有提交时间，排在已提测队伍之后。
 - 加赛公开榜 `rows` 实测只有 `submittedAt`（提交时间，毫秒），没有 `evaluatedAt` / `completedAt` / `updatedAt` 等完成时间；`taskrecord/queryTestPlatformTaskRecordList` 与 `queryTaskRecordDetail` 需要登录（公开请求 401）。因此加赛目前只能展示提交时间分布，无法计算提交→出分耗时或 ETA；代码保留 `evaluatedAt` 兼容字段，等上游返回后自动启用。
+
+## 决赛（finals）
+
+决赛公开榜单使用单一免登录接口，无分页一次返回全量：
+
+```
+决赛公开榜  GET https://openwebapi.oceanbase.com/api/techcamp/testplatform/finals/publicLeaderboard?campId=21
+camp 配置   GET .../testplatform/camp/queryTestPlatformCampDetail?campId=21
+```
+
+- `published: false` 时 `rows` 为空；开榜后 `rows[]` 返回 `rank`、`groupId`、`groupName`、`schoolNames[]`、`totalScore`、`learningScore`（满分 40）、`hackathonScore`（满分 80）、`performanceRaw`、`promptRaw`（后两项为高精度十进制字符串，不含时间戳）。
+- 性能榜与 Agent Prompt 榜从 `rows` 派生：按十进制字符串去除前导/尾随 0 后精确降序排列，同分并列（1, 1, 3…）。
+- `webQueryTestPlatformQuestionList` 已包含决赛学习题 `600083`（`queryTestPlatformScoreList` 返回 508），服务端通过白名单与 `campDetail.preCompetitionIds` 将其隔离在初赛快照之外。

@@ -252,6 +252,51 @@ export interface PlayoffInfo {
   generatedAt: string;
 }
 
+// ---------------------------------------------------------------- 决赛（finals）
+
+export type FinalsBoardKey = 'total' | 'performance' | 'prompt';
+
+/** 官方决赛榜公开接口单行（/testplatform/finals/publicLeaderboard） */
+export interface FinalsRow {
+  rank: number;
+  groupId: number;
+  groupName: string;
+  schoolNames: string[];
+  totalScore: number;
+  learningScore: number;
+  hackathonScore: number;
+  /** 性能原始分（十进制字符串，保持高精度排序与展示） */
+  performanceRaw: string | null;
+  performanceScore: number | null;
+  /** Agent Prompt 原始分（十进制字符串，保持高精度排序与展示） */
+  promptRaw: string | null;
+  promptScore: number | null;
+}
+
+export interface FinalsQuestionInfo {
+  id: number;
+  name: string;
+  introduce: string | null;
+  source: string;
+}
+
+export interface FinalsLeaderboard {
+  campId: number;
+  published: boolean;
+  rows: FinalsRow[];
+  error: string | null;
+  stale: boolean;
+  at: number;
+}
+
+/** GET /api/finals：决赛公开榜 + 已发现的决赛赛题 + 学习部分提测配置 */
+export interface FinalsPayload {
+  leaderboard: FinalsLeaderboard;
+  questions: FinalsQuestionInfo[];
+  learningSubmission: PlayoffSubmission | null;
+  generatedAt: string;
+}
+
 /** 一条「提交 → 出分」样本（毫秒时间戳），由赛道榜行转换而来 */
 export interface Sample {
   /** 提测时刻（bestSubmit） */
