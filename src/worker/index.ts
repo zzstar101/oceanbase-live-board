@@ -10,8 +10,24 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import type { HitContext } from '../server/visits.ts';
 import { VisitStats, type KV } from '../server/visits.ts';
 import { createApi, isForce } from '../server/app.ts';
+import { fetchFinalsLeaderboard } from '../server/finals.ts';
+import {
+  FinalsHistoryStore,
+  finalsSnapshotHash,
+  shouldRunFinalsCron,
+  type HistorySql,
+  type RecordFinalsResult,
+  type SqlPrimitive,
+} from '../server/finals-history.ts';
 import { configure, errMsg, getConfig, getSnapshot } from '../server/upstream.ts';
-import type { HitEvent, OnlineInfo, StatsSummary } from '../shared/types.ts';
+import type {
+  FinalsHistoryResponse,
+  FinalsHistorySummary,
+  FinalsLeaderboard,
+  HitEvent,
+  OnlineInfo,
+  StatsSummary,
+} from '../shared/types.ts';
 
 /**
  * 绑定类型由 `bun run types`（wrangler types）按 wrangler.jsonc 生成到 worker-configuration.d.ts；
@@ -40,6 +56,16 @@ async function gzip(text: string): Promise<ArrayBuffer> {
 
 const hubOf = (env: Env) => env.BOARD_HUB.get(env.BOARD_HUB.idFromName(`camp${getConfig().campId}`));
 const statsOf = (env: Env) => env.BOARD_STATS.get(env.BOARD_STATS.idFromName(`camp${getConfig().campId}`));
+const historyOf = (env: Env) => env.FINALS_HISTORY.get(env.FINALS_HISTORY.idFromName(`camp${getConfig().campId}`));
+const lastIsolateRecordedHash = new Map<number, string>();
+
+async function maybeRecordFinals(env: Env, lb: FinalsLeaderboard): Promise<void> {
+  if (lb.error != null || lb.stale) return;
+  const hash = await finalsSnapshotHash(lb.published, lb.rows);
+  if (lastIsolateRecordedHash.get(lb.campId) === hash) return;
+  await historyOf(env).record(lb);
+  lastIsolateRecordedHash.set(lb.campId, hash);
+}
 
 // ================================================================== 推送中枢
 // 有浏览器连着时，每 15 秒抓一次上游并推给所有连接；没人连就停。
@@ -149,6 +175,39 @@ export class BoardStats extends DurableObject<Env> {
   }
 }
 
+// ================================================================== 决赛变动历史
+export class FinalsHistory extends DurableObject<Env> {
+  private store: FinalsHistoryStore;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    const sql: HistorySql = {
+      exec: <T extends Record<string, SqlPrimitive>>(query: string, ...bindings: unknown[]) =>
+        ctx.storage.sql.exec<T>(query, ...bindings).toArray(),
+    };
+    this.store = new FinalsHistoryStore(sql);
+  }
+
+  async record(lb: FinalsLeaderboard): Promise<RecordFinalsResult> {
+    return this.store.record(lb);
+  }
+
+  async summary(campId: number): Promise<FinalsHistorySummary> {
+    return this.store.summary(campId);
+  }
+
+  async list(
+    campId: number,
+    opts?: { after?: number; limit?: number; includeRows?: boolean },
+  ): Promise<FinalsHistoryResponse> {
+    return this.store.list(campId, opts);
+  }
+
+  async exportJsonl(opts?: { after?: number; limit?: number }): Promise<string> {
+    return this.store.exportJsonl(opts);
+  }
+}
+
 // ================================================================== 边缘缓存（stale-while-revalidate）
 // 上游一次抓全量要 3~11 秒，直接等会以为页面卡死：过期 5 分钟内先给旧数据、后台再刷。
 const edgeCache =
@@ -203,6 +262,19 @@ const api = createApi<HonoEnv>({
   runtime: 'cloudflare-worker',
   pushIntervalMs: PUSH_INTERVAL_MS,
   online: (c) => hubOf(c.env).online(),
+  finalsHistory: (c) => {
+    const stub = historyOf(c.env);
+    return {
+      summary: (campId) => stub.summary(campId),
+      list: (campId, o) => stub.list(campId, o),
+      exportJsonl: (o) => stub.exportJsonl(o),
+    };
+  },
+  onFinalsLeaderboard: (c, lb) => {
+    c.executionCtx.waitUntil(
+      maybeRecordFinals(c.env, lb).catch((err) => console.warn('[history] record failed:', errMsg(err))),
+    );
+  },
   stats: (c) => {
     if (!c.env.STATS_KEY) return null;
     const stub = statsOf(c.env);
@@ -235,9 +307,27 @@ app.get('/api/board/:id', edgeCache());
 app.get('/api/playoff/leaderboard', edgeCache(30, 120));
 app.get('/api/playoff', edgeCache(30, 120));
 app.get('/api/finals', edgeCache(10, 30));
+app.get('/api/finals/history', edgeCache(30, 60));
+app.get('/api/finals/history.jsonl', edgeCache(30, 60));
 app.route('/', api);
 
 // 其余请求交给静态资源（wrangler assets；SPA 路由由 not_found_handling 回 index.html）
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
-export default app satisfies ExportedHandler<Env>;
+export default {
+  fetch: (request, env, ctx) => app.fetch(request, env, ctx),
+  async scheduled(controller, env, ctx) {
+    configure({ campId: env.CAMP_ID, ttlMs: env.CACHE_TTL_MS });
+    if (!shouldRunFinalsCron(controller.scheduledTime)) return;
+    ctx.waitUntil(
+      (async () => {
+        try {
+          const lb = await fetchFinalsLeaderboard(getConfig().campId);
+          await maybeRecordFinals(env, lb);
+        } catch (err) {
+          console.warn('[cron] finals history poll failed:', errMsg(err));
+        }
+      })(),
+    );
+  },
+} satisfies ExportedHandler<Env>;

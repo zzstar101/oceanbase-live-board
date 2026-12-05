@@ -298,6 +298,44 @@ export interface FinalsPayload {
   generatedAt: string;
 }
 
+export interface FinalsHistoryTopTeam {
+  rank: number;
+  groupId: number;
+  name: string;
+  totalScore: number;
+}
+
+export interface FinalsHistoryFrameMeta {
+  seq: number;
+  at: number;
+  iso: string;
+  hash: string;
+  published: boolean;
+  teamCount: number;
+  changedTeams: number;
+  top3: FinalsHistoryTopTeam[];
+}
+
+export interface FinalsHistoryFrame extends FinalsHistoryFrameMeta {
+  rows: FinalsRow[];
+}
+
+export interface FinalsHistorySummary {
+  campId: number;
+  totalFrames: number;
+  firstAt: number | null;
+  lastAt: number | null;
+  lastSeq: number;
+  lastCheckedAt: number | null;
+  approxBytes: number;
+}
+
+export interface FinalsHistoryResponse extends FinalsHistorySummary {
+  frames: (FinalsHistoryFrame | FinalsHistoryFrameMeta)[];
+  hasMore: boolean;
+  nextAfter: number | null;
+}
+
 /** 一条「提交 → 出分」样本（毫秒时间戳），由赛道榜行转换而来 */
 export interface Sample {
   /** 提测时刻（bestSubmit） */

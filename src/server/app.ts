@@ -6,9 +6,19 @@ import { buildFinalsTeamMeta, buildFinalsTeams, finalsTabTeams } from '../shared
 import { buildPlayoffTeamMeta, excludePlayoffTop50, mergeInitialPlayoffTeams, mergePlayoffTeams, sortPlayoffTeams, type PlayoffSort, type PlayoffTeamRow } from '../shared/playoff.ts';
 import { PLAYOFF_QUESTION_ID } from '../shared/preliminary.ts';
 import { filterByProvince } from '../shared/province.ts';
-import type { Board, FinalsBoardKey, HealthInfo, HitEvent, OnlineInfo, Snapshot, StatsSummary } from '../shared/types.ts';
+import type {
+  Board,
+  FinalsBoardKey,
+  FinalsLeaderboard,
+  HealthInfo,
+  HitEvent,
+  OnlineInfo,
+  Snapshot,
+  StatsSummary,
+} from '../shared/types.ts';
 import { contentDisposition, csvFilename, finalsTeamsToCsv, playoffTeamsToCsv, rowsToCsv } from './csv.ts';
 import { getFinalsLeaderboard, getFinalsPayload, isFinalsBoardKey } from './finals.ts';
+import type { FinalsHistoryBackend } from './finals-history.ts';
 import { fetchAllPlayoffRows, isPlayoffBoardKey, getPlayoffEntry, getPlayoffInfo, getPlayoffLeaderboard } from './playoff.ts';
 import { clampDays, parseHit, type HitContext } from './visits.ts';
 import { errMsg, getBoard, getConfig, getSnapshot, parseBoardId } from './upstream.ts';
@@ -29,6 +39,10 @@ export interface ApiOptions<E extends Env> {
   /** 访问统计后端；不配置则 /api/hit 静默丢弃、/api/stats 404 */
   stats?: (c: Context<E>) => { backend: StatsBackend; key: string; ctx: HitContext } | null;
   online?: (c: Context<E>) => Promise<OnlineInfo>;
+  /** 决赛变动历史录制存储；未配置时 /api/finals/history* 返回 503 */
+  finalsHistory?: (c: Context<E>) => FinalsHistoryBackend | null;
+  /** 抓取到决赛公开榜后触发的异步录制钩子（如写入 Durable Object） */
+  onFinalsLeaderboard?: (c: Context<E>, lb: FinalsLeaderboard) => void;
   /** MCP read-only source override (also useful for deterministic protocol tests). */
   mcpSource?: McpDataSource;
 }
@@ -92,7 +106,38 @@ export function createApi<E extends Env = Env>(opts: ApiOptions<E>) {
   });
 
   // 决赛首屏：公开决赛榜 + 决赛赛题 + 学习部分提测配置
-  api.get('/finals', async (c) => c.json(await getFinalsPayload({ force: isForce(c) })));
+  api.get('/finals', async (c) => {
+    const payload = await getFinalsPayload({ force: isForce(c) });
+    opts.onFinalsLeaderboard?.(c, payload.leaderboard);
+    return c.json(payload);
+  });
+
+  // 决赛变动历史（?fields=meta|full&after=0&limit=100）
+  api.get('/finals/history', async (c) => {
+    const history = opts.finalsHistory?.(c);
+    if (!history) return c.json({ error: 'finals history storage not configured' }, 503);
+    const fields = c.req.query('fields') || 'meta';
+    if (fields !== 'meta' && fields !== 'full') return c.json({ error: 'fields must be "meta" or "full"' }, 400);
+    const includeRows = fields === 'full';
+    const after = Math.max(0, Math.floor(Number(c.req.query('after')) || 0));
+    const defaultLimit = includeRows ? 50 : 100;
+    const limit = Math.max(1, Math.min(500, Math.floor(Number(c.req.query('limit')) || defaultLimit)));
+    return c.json(await history.list(getConfig().campId, { after, limit, includeRows }));
+  });
+
+  // 决赛变动历史 NDJSON 全帧导出（?after=0&limit=2000）
+  api.get('/finals/history.jsonl', async (c) => {
+    const history = opts.finalsHistory?.(c);
+    if (!history) return c.json({ error: 'finals history storage not configured' }, 503);
+    const after = Math.max(0, Math.floor(Number(c.req.query('after')) || 0));
+    const limit = Math.max(1, Math.min(5000, Math.floor(Number(c.req.query('limit')) || 2000)));
+    const body = await history.exportJsonl({ after, limit });
+    const campId = getConfig().campId;
+    return c.body(body, 200, {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Content-Disposition': `attachment; filename="oceanbase-finals-history-camp${campId}.jsonl"`,
+    });
+  });
 
   // 决赛导出 CSV：?sort=total|performance|prompt&province=...
   api.get('/finals/export.csv', async (c) => {

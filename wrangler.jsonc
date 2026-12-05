@@ -16,13 +16,18 @@
   "durable_objects": {
     "bindings": [
       { "name": "BOARD_HUB", "class_name": "BoardHub" },
-      { "name": "BOARD_STATS", "class_name": "BoardStats" }
+      { "name": "BOARD_STATS", "class_name": "BoardStats" },
+      { "name": "FINALS_HISTORY", "class_name": "FinalsHistory" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["BoardHub"] },
-    { "tag": "v2", "new_sqlite_classes": ["BoardStats"] }
+    { "tag": "v2", "new_sqlite_classes": ["BoardStats"] },
+    { "tag": "v3", "new_sqlite_classes": ["FinalsHistory"] }
   ],
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
   "routes": [{ "pattern": "board.nerv-base.com", "custom_domain": true }],
   "vars": {
     "CAMP_ID": "21"
