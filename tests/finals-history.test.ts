@@ -138,19 +138,35 @@ describe('FinalsHistoryStore SQLite recording & export', () => {
 });
 
 describe('shouldRunFinalsCron schedule throttling', () => {
-  test('runs every minute until Dec 10, every 15 minutes until Dec 25, then stops completely', () => {
-    expect(shouldRunFinalsCron(Date.parse('2026-12-05T20:01:00+08:00'))).toBe(true);
-    expect(shouldRunFinalsCron(Date.parse('2026-12-08T18:03:00+08:00'))).toBe(true);
-    expect(shouldRunFinalsCron(Date.parse('2026-12-09T23:59:00+08:00'))).toBe(true);
+  test('keeps 1-min frequency until 2026-12-06 10:00 BJT, then 10m daytime / 2h night, and stops after Tuesday 2026-12-08', () => {
+    // Tonight high-frequency window before 2026-12-06 10:00 BJT
+    expect(shouldRunFinalsCron(Date.parse('2026-12-06T03:35:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-06T09:59:00+08:00'))).toBe(true);
 
-    // Note: UTC epoch minutes align directly with :00 / :15 / :30 / :45 in +08:00 too
-    expect(shouldRunFinalsCron(Date.parse('2026-12-10T10:00:00+08:00'))).toBe(true);
-    expect(shouldRunFinalsCron(Date.parse('2026-12-10T10:15:00+08:00'))).toBe(true);
-    expect(shouldRunFinalsCron(Date.parse('2026-12-10T10:16:00+08:00'))).toBe(false);
-    expect(shouldRunFinalsCron(Date.parse('2026-12-10T10:29:00+08:00'))).toBe(false);
+    // Daytime 10:00 ~ 21:50 BJT: every 10 minutes
+    expect(shouldRunFinalsCron(Date.parse('2026-12-06T10:00:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-06T10:10:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T21:50:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-06T10:05:00+08:00'))).toBe(false);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T15:13:00+08:00'))).toBe(false);
 
-    expect(shouldRunFinalsCron(Date.parse('2026-12-25T00:00:00+08:00'))).toBe(false);
-    expect(shouldRunFinalsCron(Date.parse('2026-12-26T12:00:00+08:00'))).toBe(false);
+    // Night / off-peak 22:00 ~ 08:00 BJT: every 2 hours on the hour
+    expect(shouldRunFinalsCron(Date.parse('2026-12-06T22:00:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T00:00:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T02:00:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T04:00:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T06:00:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T08:00:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-06T22:10:00+08:00'))).toBe(false);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-06T23:00:00+08:00'))).toBe(false);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T01:00:00+08:00'))).toBe(false);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T03:30:00+08:00'))).toBe(false);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-07T09:00:00+08:00'))).toBe(false);
+
+    // Runs through Tuesday 2026-12-08, stops starting Wednesday 2026-12-09 00:00 BJT
+    expect(shouldRunFinalsCron(Date.parse('2026-12-08T22:00:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-09T00:00:00+08:00'))).toBe(false);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-09T10:00:00+08:00'))).toBe(false);
   });
 });
 

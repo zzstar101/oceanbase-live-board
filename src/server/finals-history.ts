@@ -1,6 +1,7 @@
 // 决赛榜单变动历史存储（运行时无关：Cloudflare Worker SQLite DO 与本地/测试 bun:sqlite 共用）。
 // 仅在规范化内容哈希发生变化时写入新帧；无变动零写入，尽量跑在免费额度内。
 import { buildFinalsTeams, diffFinalsTeams } from '../shared/finals.ts';
+import { TZ_OFFSET_MS } from '../shared/format.ts';
 import type {
   FinalsHistoryFrame,
   FinalsHistoryFrameMeta,
@@ -11,10 +12,10 @@ import type {
   FinalsRow,
 } from '../shared/types.ts';
 
-/** 2026-12-10 00:00 +08:00 前（覆盖至 12-08 全天持续出分与 12-09 缓冲日）每分钟检查；之后降频至每 15 分钟。 */
-export const FINALS_HISTORY_HIGH_FREQ_END_AT = Date.parse('2026-12-10T00:00:00+08:00');
-/** 2026-12-25 00:00 +08:00 起决赛与答辩均已收尾，Cron 直接跳过不再请求上游或唤醒 DO。 */
-export const FINALS_HISTORY_STOP_AT = Date.parse('2026-12-25T00:00:00+08:00');
+/** 2026-12-06 10:00 +08:00 前（今晚排队评测出分收尾期）保留每分钟高频；之后按白天 10 分钟 / 夜间 2 小时节流。 */
+export const FINALS_HISTORY_HIGH_FREQ_END_AT = Date.parse('2026-12-06T10:00:00+08:00');
+/** 覆盖至周二（2026-12-08）结束；周三 2026-12-09 00:00 +08:00 起自动停录，不再请求上游或唤醒 DO。 */
+export const FINALS_HISTORY_STOP_AT = Date.parse('2026-12-09T00:00:00+08:00');
 
 export type SqlPrimitive = ArrayBuffer | string | number | null;
 
@@ -38,11 +39,16 @@ export interface FinalsHistoryBackend {
   exportJsonl(opts?: { after?: number; limit?: number }): Promise<string>;
 }
 
-/** 赛中每分钟抓一次；12-08 起每 15 分钟抓一次；12-25 起自动停录，控制请求量在免费额度内。 */
+/** 2026-12-06 10:00 前每分钟抓一次；之后北京时间 10:00–22:00 每 10 分钟、其余时段每 2 小时整点抓一次；2026-12-09 00:00 +08:00 起停录。 */
 export function shouldRunFinalsCron(nowMs: number): boolean {
   if (!Number.isFinite(nowMs) || nowMs >= FINALS_HISTORY_STOP_AT) return false;
   if (nowMs < FINALS_HISTORY_HIGH_FREQ_END_AT) return true;
-  return Math.floor(nowMs / 60_000) % 15 === 0;
+  const bjt = new Date(nowMs + TZ_OFFSET_MS);
+  const hour = bjt.getUTCHours();
+  const minute = bjt.getUTCMinutes();
+  // 10:00 ~ 21:50 每 10 分钟一次；22:00 ~ 次日 08:00 每 2 小时整点一次（22:00、00:00、02:00、04:00、06:00、08:00）
+  if (hour >= 10 && hour < 22) return minute % 10 === 0;
+  return minute === 0 && hour % 2 === 0;
 }
 
 /** 生成用于哈希比对的规范化文本（仅包含公开状态与核心名次/分数字段，排除抓取时刻）。 */

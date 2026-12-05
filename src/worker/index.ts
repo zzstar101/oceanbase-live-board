@@ -12,6 +12,7 @@ import { VisitStats, type KV } from '../server/visits.ts';
 import { createApi, isForce } from '../server/app.ts';
 import { fetchFinalsLeaderboard } from '../server/finals.ts';
 import {
+  FINALS_HISTORY_STOP_AT,
   FinalsHistoryStore,
   finalsSnapshotHash,
   shouldRunFinalsCron,
@@ -60,7 +61,7 @@ const historyOf = (env: Env) => env.FINALS_HISTORY.get(env.FINALS_HISTORY.idFrom
 const lastIsolateRecordedHash = new Map<number, string>();
 
 async function maybeRecordFinals(env: Env, lb: FinalsLeaderboard): Promise<void> {
-  if (lb.error != null || lb.stale) return;
+  if (Date.now() >= FINALS_HISTORY_STOP_AT || lb.error != null || lb.stale) return;
   const hash = await finalsSnapshotHash(lb.published, lb.rows);
   if (lastIsolateRecordedHash.get(lb.campId) === hash) return;
   await historyOf(env).record(lb);
