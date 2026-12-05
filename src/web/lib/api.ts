@@ -75,15 +75,27 @@ export const streamUrl = () => {
   return base.replace(/^http/, 'ws') + '/api/stream';
 };
 
-/** 决赛首屏数据：公开榜单、决赛赛题、学习部分配置；Pages 模式失败时回退到静态快照。 */
-export async function fetchFinalsPayload(force = false): Promise<FinalsPayload> {
+export interface FinalsResult {
+  payload: FinalsPayload;
+  source: 'live' | 'static';
+}
+
+/** 决赛首屏数据（带来源标识）：公开榜单、决赛赛题、学习/黑客松提测配置；Pages 模式失败时回退到静态快照。 */
+export async function fetchFinalsResult(force = false): Promise<FinalsResult> {
   const url = `${API_BASE}/api/finals${force ? '?force=1' : ''}`;
   try {
-    return await getJson<FinalsPayload>(url, { cache: 'no-store' }, MODE === 'pages' ? 12_000 : 25_000);
+    const payload = await getJson<FinalsPayload>(url, { cache: 'no-store' }, MODE === 'pages' ? 12_000 : 25_000);
+    return { payload, source: 'live' };
   } catch (err) {
     if (MODE !== 'pages' || !STATIC_FINALS_URL) throw err;
-    return await getJson<FinalsPayload>(`${STATIC_FINALS_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    const payload = await getJson<FinalsPayload>(`${STATIC_FINALS_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    return { payload, source: 'static' };
   }
+}
+
+/** 决赛首屏数据：公开榜单、决赛赛题、学习部分配置；Pages 模式失败时回退到静态快照。 */
+export async function fetchFinalsPayload(force = false): Promise<FinalsPayload> {
+  return (await fetchFinalsResult(force)).payload;
 }
 
 /** 加赛首屏信息：入口、提测配置、题目介绍 */

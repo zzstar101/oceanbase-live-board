@@ -39,12 +39,13 @@ import { ScoreDist } from '../components/ScoreDist.tsx';
 import { Sponsors } from '../components/Sponsors.tsx';
 import { StarPrompt } from '../components/StarPrompt.tsx';
 import { Card, Empty, Pill, Stat } from '../components/ui.tsx';
-import { fetchFinalsPayload, fetchPlayoffBoard, finalsCsvUrl } from '../lib/api.ts';
+import { fetchFinalsResult, fetchPlayoffBoard, finalsCsvUrl } from '../lib/api.ts';
 import { useNow } from '../lib/hooks.ts';
 import { useLive } from '../lib/live.tsx';
 import { finalRoute, type FinalSearch, type FinalTab } from '../router.tsx';
 
-const REFRESH_MS = 30_000;
+const REFRESH_MS = 15_000;
+const VISIBILITY_REFRESH_MIN_AGE_MS = 10_000;
 const SORTS: { key: FinalsBoardKey; label: string }[] = [
   { key: 'total', label: '综合榜' },
   { key: 'performance', label: '性能榜' },
@@ -71,6 +72,7 @@ export function FinalPage() {
   const tab: FinalTab = search.tab ?? 'rank';
 
   const [payload, setPayload] = useState<FinalsPayload | null>(null);
+  const [finalsSource, setFinalsSource] = useState<'live' | 'static'>('live');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -78,21 +80,54 @@ export function FinalPage() {
   const [changes, setChanges] = useState<FinalsChange[]>([]);
   const [qDraft, setQDraft] = useState(search.q ?? '');
   const prevTeamsRef = useRef<FinalsTeamRow[] | null>(null);
+  const lastFetchAtRef = useRef(0);
+  const inFlightRef = useRef<Promise<void> | null>(null);
+  const inFlightSeqRef = useRef(0);
+  const seqRef = useRef(0);
 
-  const loadFinals = useCallback(async (force = false) => {
-    try {
-      const next = await fetchFinalsPayload(force);
-      setPayload(next);
-      setLoadError(next.leaderboard.error);
-    } catch (e) {
-      setLoadError(errText(e));
-    }
+  const loadFinals = useCallback((force = false): Promise<void> => {
+    if (!force && inFlightRef.current) return inFlightRef.current;
+    const seq = ++seqRef.current;
+    inFlightSeqRef.current = seq;
+    const req = (async () => {
+      try {
+        const next = await fetchFinalsResult(force);
+        if (seq !== seqRef.current) return;
+        lastFetchAtRef.current = Date.now();
+        setPayload(next.payload);
+        setFinalsSource(next.source);
+        setLoadError(next.payload.leaderboard.error);
+      } catch (e) {
+        if (seq !== seqRef.current) return;
+        setLoadError(errText(e));
+      } finally {
+        if (inFlightSeqRef.current === seq) inFlightRef.current = null;
+      }
+    })();
+    inFlightRef.current = req;
+    return req;
   }, []);
+
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    void loadFinals(true).finally(() => setRefreshing(false));
+  }, [loadFinals]);
 
   useEffect(() => {
     void loadFinals().finally(() => setLoading(false));
-    const id = setInterval(() => void loadFinals(false), REFRESH_MS);
-    return () => clearInterval(id);
+    const id = setInterval(() => {
+      if (document.visibilityState !== 'hidden') void loadFinals(false);
+    }, REFRESH_MS);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && Date.now() - lastFetchAtRef.current >= VISIBILITY_REFRESH_MIN_AGE_MS) {
+        void loadFinals(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [loadFinals]);
 
   // 一次性补充加赛榜单前 100 名用于标注「加赛晋级 50 强」，失败不影响决赛主流程。
@@ -264,10 +299,7 @@ export function FinalPage() {
             type="button"
             className="btn"
             disabled={refreshing}
-            onClick={() => {
-              setRefreshing(true);
-              void loadFinals(true).finally(() => setRefreshing(false));
-            }}
+            onClick={handleRefresh}
           >
             {refreshing ? '刷新中…' : '刷新'}
           </button>
@@ -307,7 +339,16 @@ export function FinalPage() {
   return (
     <div className="flex min-h-dvh flex-col">
       <title>决赛实时榜 - OceanBase 榜单实时看板</title>
-      <Header />
+      <Header
+        live={{
+          updatedAt: lb && lb.at > 0 ? lb.at : null,
+          source: finalsSource,
+          error: loadError,
+          isFetching: loading || refreshing,
+          intervalMs: REFRESH_MS,
+          onRefresh: handleRefresh,
+        }}
+      />
       <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-4 px-4 py-4 sm:px-6 sm:py-5">
         {loading && !payload ? (
           <Card>
@@ -330,7 +371,7 @@ export function FinalPage() {
                     </div>
                     <h2 className="text-lg font-semibold">等待官方决赛榜单开放</h2>
                     <p className="mx-auto max-w-xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-                      当前官方接口（<code className="text-xs">finals/publicLeaderboard</code>）返回 <code className="text-xs">published: false</code>。页面每 30 秒自动检查一次开榜状态，开榜后将自动切换为决赛综合榜、性能榜与 Agent Prompt 榜。
+                      当前官方接口（<code className="text-xs">finals/publicLeaderboard</code>）返回 <code className="text-xs">published: false</code>。页面每 15 秒自动检查一次开榜状态，开榜后将自动切换为决赛综合榜、性能榜与 Agent Prompt 榜。
                     </p>
                     <div className="flex flex-wrap justify-center gap-2 pt-1">
                       <Link to="/playoff" search={{}} className="btn">
@@ -370,7 +411,7 @@ export function FinalPage() {
                   <Stat
                     label="数据更新"
                     value={lb?.at ? timeAgo(lb.at, now) : '—'}
-                    sub={lb?.stale ? '上游异常 · 上次数据' : '每 30 秒自动刷新'}
+                    sub={lb?.stale ? '上游异常 · 上次数据' : '每 15 秒自动刷新'}
                   />
                 </div>
 
@@ -450,7 +491,7 @@ export function FinalPage() {
                         teams.length === 0 ? (
                           <div className="py-16">
                             <Empty>
-                              官方决赛实时榜已开放，当前暂无已评出成绩（黑客松 12-05 08:00 ~ 24:00 进行中，学习部分 12-05 ~ 12-06 人工判分）；页面每 30 秒自动刷新。
+                              官方决赛实时榜已开放，当前暂无已评出成绩（黑客松 12-05 08:00 ~ 24:00 进行中，学习部分 12-05 ~ 12-06 人工判分）；页面每 15 秒自动刷新。
                             </Empty>
                           </div>
                         ) : (

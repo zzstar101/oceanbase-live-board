@@ -231,10 +231,10 @@ app.get('/api/stream', (c) => hubOf(c.env).fetch(c.req.raw));
 // WebSocket 推送仍由 BoardHub 负责（客户端会过滤掉旧的加赛题空榜）。
 app.get('/api/snapshot', edgeCache());
 app.get('/api/board/:id', edgeCache());
-// 加赛榜 / 决赛榜：30 秒边缘缓存，120 秒内先回旧数据后台刷新；页面同样是 30 秒轮询。
+// 加赛榜：30 秒边缘缓存，120 秒内先回旧数据后台刷新；决赛榜：10 秒边缘缓存，30 秒内先回旧数据后台刷新（页面 15 秒轮询）。
 app.get('/api/playoff/leaderboard', edgeCache(30, 120));
 app.get('/api/playoff', edgeCache(30, 120));
-app.get('/api/finals', edgeCache(30, 120));
+app.get('/api/finals', edgeCache(10, 30));
 app.route('/', api);
 
 // 其余请求交给静态资源（wrangler assets；SPA 路由由 not_found_handling 回 index.html）

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createApi } from '../src/server/app.ts';
 import { finalsTeamsToCsv } from '../src/server/csv.ts';
-import { getFinalsPayload, normalizeFinalsLeaderboard, normalizeFinalsRow } from '../src/server/finals.ts';
+import { getFinalsLeaderboard, getFinalsPayload, normalizeFinalsLeaderboard, normalizeFinalsRow } from '../src/server/finals.ts';
 import { clearCache, setFetch, type FetchFn } from '../src/server/upstream.ts';
+import { resolveHeaderStatus } from '../src/web/components/Header.tsx';
+import type { LiveValue } from '../src/web/lib/live.tsx';
 import {
   buildFinalsTeamMeta,
   buildFinalsTeams,
@@ -372,5 +374,141 @@ describe('Hono /api/finals and /api/finals/export.csv', () => {
     expect(csvText).toContain('亚军队');
     expect(csvText).not.toContain('冠军队');
     expect(csvText).toContain('8888.123');
+  });
+
+  test('getFinalsLeaderboard uses cache for force=false and bypasses cache for force=true', async () => {
+    let calls = 0;
+    setFetch(async (input) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      if (url.pathname.endsWith('finals/publicLeaderboard')) {
+        calls++;
+        return Response.json({
+          code: 200,
+          data: {
+            campId: 21,
+            published: true,
+            rows: [
+              {
+                rank: 1,
+                groupId: calls,
+                groupName: `队${calls}`,
+                schoolNames: [],
+                totalScore: 50 + calls,
+                learningScore: 0,
+                hackathonScore: 50 + calls,
+                performanceRaw: '70',
+                promptRaw: null,
+              },
+            ],
+          },
+        });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const first = await getFinalsLeaderboard({ force: false });
+    const cachedHit = await getFinalsLeaderboard({ force: false });
+    expect(calls).toBe(1);
+    expect(cachedHit.rows[0]?.groupId).toBe(first.rows[0]?.groupId);
+
+    const forced = await getFinalsLeaderboard({ force: true });
+    expect(calls).toBe(2);
+    expect(forced.rows[0]?.groupId).toBe(2);
+  });
+});
+
+describe('Header status override for finals synchronization', () => {
+  const prelimRefresh = () => {};
+  const finalsRefresh = () => {};
+  const prelimGenIso = '2026-12-05T11:00:00.000Z';
+  const liveCtx: LiveValue = {
+    data: {
+      snap: {
+        campId: 21,
+        generatedAt: prelimGenIso,
+        boards: [],
+        push: { intervalMs: 15_000, clients: 3 },
+      },
+      source: 'live',
+      receivedAt: Date.parse(prelimGenIso),
+    },
+    error: null,
+    isFetching: false,
+    stream: 'open',
+    refresh: prelimRefresh,
+  };
+
+  test('falls back to preliminary useLive status when override is omitted', () => {
+    const status = resolveHeaderStatus(liveCtx);
+    expect(status.tone).toBe('green');
+    expect(status.label).toBe('实时推送');
+    expect(status.genVerb).toBe('生成');
+    expect(status.gen).toBe(Date.parse(prelimGenIso));
+    expect(status.refresh).toBe(prelimRefresh);
+  });
+
+  test('binds Header status and refresh action to finals override across states', () => {
+    const finalsAt = Date.parse('2026-12-05T11:35:00.000Z');
+    const liveStatus = resolveHeaderStatus(liveCtx, {
+      updatedAt: finalsAt,
+      source: 'live',
+      error: null,
+      isFetching: true,
+      intervalMs: 15_000,
+      onRefresh: finalsRefresh,
+    });
+    expect(liveStatus).toMatchObject({
+      tone: 'blue',
+      label: '自动刷新',
+      hint: '每 15 秒自动刷新一次',
+      gen: finalsAt,
+      genVerb: '抓取',
+      isFetching: true,
+    });
+    expect(liveStatus.refresh).toBe(finalsRefresh);
+
+    const staticStatus = resolveHeaderStatus(liveCtx, {
+      updatedAt: finalsAt,
+      source: 'static',
+      error: null,
+      isFetching: false,
+      onRefresh: finalsRefresh,
+    });
+    expect(staticStatus.tone).toBe('amber');
+    expect(staticStatus.label).toBe('静态快照');
+
+    const staleErrStatus = resolveHeaderStatus(liveCtx, {
+      updatedAt: finalsAt,
+      source: 'live',
+      error: '上游超时',
+      isFetching: false,
+      onRefresh: finalsRefresh,
+    });
+    expect(staleErrStatus.tone).toBe('amber');
+    expect(staleErrStatus.label).toBe('刷新失败');
+    expect(staleErrStatus.hint).toContain('上游超时');
+    expect(staleErrStatus.gen).toBe(finalsAt);
+
+    const initialErrStatus = resolveHeaderStatus(liveCtx, {
+      updatedAt: 0,
+      source: 'live',
+      error: 'HTTP 502',
+      isFetching: false,
+      onRefresh: finalsRefresh,
+    });
+    expect(initialErrStatus.gen).toBeNull();
+    expect(initialErrStatus.tone).toBe('red');
+    expect(initialErrStatus.label).toBe('连接失败');
+
+    const loadingStatus = resolveHeaderStatus(liveCtx, {
+      updatedAt: 0,
+      source: 'live',
+      error: null,
+      isFetching: true,
+      onRefresh: finalsRefresh,
+    });
+    expect(loadingStatus.gen).toBeNull();
+    expect(loadingStatus.tone).toBe('blue');
+    expect(loadingStatus.label).toBe('连接中…');
   });
 });

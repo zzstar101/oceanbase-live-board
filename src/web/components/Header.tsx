@@ -1,17 +1,71 @@
 import { Link } from '@tanstack/react-router';
 import { fmtTime, timeAgo } from '../../shared/format.ts';
 import { useNow } from '../lib/hooks.ts';
-import { useLive } from '../lib/live.tsx';
+import { useLive, type LiveValue } from '../lib/live.tsx';
 import { Logo } from './Logo.tsx';
 import { McpNavLink } from './McpNavLink.tsx';
 import { cx } from './ui.tsx';
 
-export function Header() {
-  const { data, error, isFetching, stream, refresh } = useLive();
-  const now = useNow(1000);
+export interface HeaderLiveOverride {
+  updatedAt: number | null;
+  source?: 'live' | 'static';
+  error?: string | null;
+  isFetching: boolean;
+  intervalMs?: number;
+  onRefresh: () => void;
+}
+
+export interface HeaderStatus {
+  tone: 'green' | 'blue' | 'amber' | 'red';
+  label: string;
+  hint: string;
+  gen: number | null;
+  genVerb: '抓取' | '生成';
+  isFetching: boolean;
+  refresh: () => void;
+}
+
+export function resolveHeaderStatus(liveCtx: LiveValue, override?: HeaderLiveOverride): HeaderStatus {
+  if (override) {
+    const gen = override.updatedAt && override.updatedAt > 0 ? override.updatedAt : null;
+    let tone: HeaderStatus['tone'] = 'blue';
+    let label = '连接中…';
+    let hint = '';
+    if (gen != null) {
+      if (override.source === 'static') {
+        tone = 'amber';
+        label = '静态快照';
+        hint = '实时接口暂不可达，显示的是构建时的静态快照';
+      } else {
+        tone = 'blue';
+        label = '自动刷新';
+        hint = `每 ${(override.intervalMs ?? 15_000) / 1000} 秒自动刷新一次`;
+      }
+      if (override.error) {
+        tone = 'amber';
+        label = '刷新失败';
+        hint = `最近一次刷新失败（${override.error}），显示的是上一份数据`;
+      }
+    } else if (override.error) {
+      tone = 'red';
+      label = '连接失败';
+      hint = override.error;
+    }
+    return {
+      tone,
+      label,
+      hint,
+      gen,
+      genVerb: '抓取',
+      isFetching: override.isFetching,
+      refresh: override.onRefresh,
+    };
+  }
+
+  const { data, error, isFetching, stream, refresh } = liveCtx;
   const gen = data ? Date.parse(data.snap.generatedAt) : null;
 
-  let tone: 'green' | 'blue' | 'amber' | 'red' = 'blue';
+  let tone: HeaderStatus['tone'] = 'blue';
   let label = '连接中…';
   let hint = '';
   if (data) {
@@ -38,6 +92,21 @@ export function Header() {
     label = '连接失败';
     hint = error.message;
   }
+  return {
+    tone,
+    label,
+    hint,
+    gen,
+    genVerb: '生成',
+    isFetching,
+    refresh,
+  };
+}
+
+export function Header({ live }: { live?: HeaderLiveOverride } = {}) {
+  const liveCtx = useLive();
+  const now = useNow(1000);
+  const { tone, label, hint, gen, genVerb, isFetching, refresh } = resolveHeaderStatus(liveCtx, live);
   const dot = {
     green: 'bg-emerald-500',
     blue: 'bg-brand-500',
@@ -79,7 +148,7 @@ export function Header() {
             <span className={cx('size-2 rounded-full', dot, tone === 'green' && 'pulse-dot')} />
             <span className="font-medium">{label}</span>
             {gen != null && (
-              <span className="num hidden text-slate-500 sm:inline dark:text-slate-400" title={`数据生成于 ${fmtTime(gen)}（北京时间）`}>
+              <span className="num hidden text-slate-500 sm:inline dark:text-slate-400" title={`数据${genVerb}于 ${fmtTime(gen)}（北京时间）`}>
                 · {timeAgo(gen, now)}更新
               </span>
             )}
