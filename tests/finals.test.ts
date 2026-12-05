@@ -308,12 +308,17 @@ describe('Hono /api/finals and /api/finals/export.csv', () => {
       return ok({
         list: [
           { id: 600071, questionName: 'seekdb 基础实践', sort: 3 },
+          { id: 600085, questionName: '决赛-黑客松部分', sort: 0, introduce: '<p>黑客松</p>' },
           { id: 600083, questionName: '决赛-学习部分', sort: 0, introduce: '<p>学习部分</p>' },
         ],
       });
     }
     if (url.pathname.endsWith('submissionOptions')) {
-      return ok({ managed: true, available: true, maxScore: '100', questionId: 600083, campId: 21 });
+      const qid = Number(url.searchParams.get('questionId'));
+      if (qid === 600085) {
+        return ok({ managed: true, available: true, maxScore: '80', resultFormat: 'FINAL_HACKATHON', questionId: 600085, campId: 21 });
+      }
+      return ok({ managed: true, available: true, maxScore: '100', resultFormat: 'FINAL_LEARNING', questionId: 600083, campId: 21 });
     }
     if (url.pathname.endsWith('queryTestPlatformCampDetail')) {
       return ok({ id: 21, campName: '2026数据库大赛', preCompetitionIds: '600071,600081', finalCompetitionIds: '' });
@@ -349,7 +354,8 @@ describe('Hono /api/finals and /api/finals/export.csv', () => {
     expect(unpubRes.status).toBe(200);
     const unpub = await unpubRes.json();
     expect(unpub.leaderboard.published).toBe(false);
-    expect(unpub.questions.map((q: any) => q.id)).toEqual([600083]);
+    expect(unpub.questions.map((q: any) => q.id)).toEqual([600085, 600083]);
+    expect(unpub.hackathonSubmission?.maxScore).toBe(80);
 
     state.published = true;
     clearCache();

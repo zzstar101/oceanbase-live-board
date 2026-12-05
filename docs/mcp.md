@@ -75,7 +75,7 @@ url = "https://board.nerv-base.com/api/mcp"
 | `oceanbase_list_boards` | `{}` | 发现榜单 ID、名称、来源、时效与预测赛题 ID `predictionBoardId` |
 | `oceanbase_query_leaderboard` | `{ boardId: string, query?: string, province?: string, offset?: number, limit?: number }` | 按队伍、学校搜索，按省份筛选（支持初赛、加赛与决赛）；`offset` 默认 0，`limit` 默认 20、最大 100 |
 | `oceanbase_get_team` | `{ groupId: number }` | 按数字队伍 ID 关联初赛各赛题、加赛与决赛成绩 |
-| `oceanbase_analyze_cutoff` | `{ boardId: string, rank?: number, groupId?: number, province?: string }` | 分数线与队伍差距；初赛默认第 100 名，加赛默认第 50 名，决赛默认第 10 名 |
+| `oceanbase_analyze_cutoff` | `{ boardId: string, rank?: number, groupId?: number, province?: string }` | 分数线与队伍差距；初赛默认第 100 名，加赛默认第 50 名，决赛默认第 20 名 |
 | `oceanbase_predict_score_time` | `{ boardId: string, submittedAt: string }` | 按赛题估计出分时刻与 80% 区间；提交时间使用带时区的 ISO 格式 |
 
 ### 榜单与赛题 ID

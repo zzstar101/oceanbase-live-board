@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { fmtInt, fmtScore, fmtScoreShort } from '../../shared/format.ts';
-import { cutoffs, nextTier, rowKey, scoreHistogram, type HistogramBin } from '../../shared/insights.ts';
+import { cutoffs, nextTier, rowKey, scoreHistogram, TIERS, type HistogramBin } from '../../shared/insights.ts';
 import { provinceLabel } from '../../shared/province.ts';
 import type { Board, Row } from '../../shared/types.ts';
 import { useStars } from '../lib/stars.ts';
@@ -16,19 +16,23 @@ export function ScoreDist({
   province,
   onOpen,
   digits = 3,
+  tiers = [1, 10, 50, 100, 200],
+  nextTiers = TIERS,
 }: {
   board: Board;
   rows: Row[];
   province: string;
   onOpen: (key: string) => void;
   digits?: number;
+  tiers?: number[];
+  nextTiers?: number[];
 }) {
   const { stars } = useStars();
   const [binN, setBinN] = useState(12);
   const [picked, setPicked] = useState<number | null>(null);
   const hist = useMemo(() => scoreHistogram(rows, binN), [rows, binN]);
   // 分数线永远按全榜算（晋级看的是全榜名次）
-  const cuts = useMemo(() => cutoffs(board.rows, [1, 10, 50, 100, 200]), [board.rows]);
+  const cuts = useMemo(() => cutoffs(board.rows, tiers), [board.rows, tiers]);
   const scored = rows.filter((r) => r.score != null);
   const starredRows = useMemo(() => {
     const keys = new Set(stars.map((s) => s.key));
@@ -184,7 +188,7 @@ export function ScoreDist({
           {starredRows.length ? (
             <ul className="space-y-1.5">
               {starredRows.map((r) => {
-                const t = nextTier(r, board.rows);
+                const t = nextTier(r, board.rows, nextTiers);
                 return (
                   <li key={rowKey(r)}>
                     <button
@@ -208,7 +212,7 @@ export function ScoreDist({
             </ul>
           ) : (
             <p className="rounded-md border border-dashed border-slate-200 p-4 text-sm text-slate-400 dark:border-slate-700">
-              在排行榜里点 ☆ 关注队伍，这里会显示它进入下一档（前 100 / 50 / 10 / 3 / 1）还差多少分。
+              在排行榜里点 ☆ 关注队伍，这里会显示它进入下一档（前 {nextTiers.join(' / ')}）还差多少分。
             </p>
           )}
         </div>

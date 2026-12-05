@@ -185,9 +185,9 @@ export const TIERS = [100, 50, 10, 3, 1];
  * 名次是竞赛排名（同分并列），所以追平第 targetRank 行的分数即进入该档。
  * 已是第 1 名 / 数据不足时返回 null。
  */
-export function nextTier(row: Row, rows: Row[]): { targetRank: number; targetScore: number; gap: number } | null {
+export function nextTier(row: Row, rows: Row[], tiers: number[] = TIERS): { targetRank: number; targetScore: number; gap: number } | null {
   if (!(row.rank > 1)) return null;
-  const target = [...TIERS].find((t) => t < row.rank);
+  const target = [...tiers].find((t) => t < row.rank);
   if (target == null) return null;
   const sorted = byRank(rows);
   const s = sorted[target - 1]?.score;

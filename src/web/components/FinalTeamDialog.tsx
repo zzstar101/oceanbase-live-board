@@ -161,7 +161,7 @@ export function FinalTeamDialog({ team, onClose }: { team: FinalsTeamRow | null;
             )}
 
             <p className="text-xs leading-relaxed text-slate-400">
-              参考排名分按官方公开规则 max(40 − 0.5 × (r − 1), 0) 推算；决赛实时榜总分满分 120 分，最终成绩还包含现场答辩部分（规则与占比待官方答辩前公布）。
+              性能原始分 = 静态 QPS + 更新 QPS（8 项 mysqltest 全过准入）；参考排名分按官方公开规则 max(40 − 0.5 × (r − 1), 0) 推算；决赛实时榜总分满分 120 分，最终成绩还包含现场答辩部分（规则与占比待官方答辩前公布）。
             </p>
           </div>
         </div>

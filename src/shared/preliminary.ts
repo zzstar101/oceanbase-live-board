@@ -6,6 +6,9 @@ export const PLAYOFF_QUESTION_ID = 600081;
 /** 决赛-学习部分：由 finals/* 与独立题面接口提供，不能混进初赛赛道榜快照。 */
 export const FINAL_LEARNING_QUESTION_ID = 600083;
 
+/** 决赛-黑客松部分：由 finals/* 与独立题面接口提供，不能混进初赛赛道榜快照。 */
+export const FINAL_HACKATHON_QUESTION_ID = 600085;
+
 /** campId=21 初赛全部 11 道赛题（已定稿，不含加赛与决赛）。 */
 export const PRELIMINARY_QUESTION_IDS = new Set<number>([
   600069,
@@ -24,6 +27,7 @@ export const PRELIMINARY_QUESTION_IDS = new Set<number>([
 export const NON_PRELIMINARY_QUESTION_IDS = new Set<number>([
   PLAYOFF_QUESTION_ID,
   FINAL_LEARNING_QUESTION_ID,
+  FINAL_HACKATHON_QUESTION_ID,
 ]);
 
 /** 解析逗号分隔的正整数 ID 列表（如 campDetail.preCompetitionIds / finalCompetitionIds）。 */

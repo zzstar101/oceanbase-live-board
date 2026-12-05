@@ -10,6 +10,7 @@
 //   * queryCompetitionScoreList 是真分页（pageNo 生效、total 可信），必须同时带 campId 与 scoreType=0。
 //   * 赛道榜 userId 只是「提交的那个成员」，与总榜的 userId 关联率只有 ~65%；groupId（队伍 id）100% 对得上。
 import {
+  FINAL_HACKATHON_QUESTION_ID,
   FINAL_LEARNING_QUESTION_ID,
   PLAYOFF_QUESTION_ID,
   PRELIMINARY_QUESTION_IDS,
@@ -23,7 +24,7 @@ const UA =
   'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const PAGE_SIZE = 5000;
 
-export { FINAL_LEARNING_QUESTION_ID, PLAYOFF_QUESTION_ID, PRELIMINARY_QUESTION_IDS };
+export { FINAL_HACKATHON_QUESTION_ID, FINAL_LEARNING_QUESTION_ID, PLAYOFF_QUESTION_ID, PRELIMINARY_QUESTION_IDS };
 
 export interface UpstreamConfig {
   campId: number;

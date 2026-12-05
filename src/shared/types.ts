@@ -289,11 +289,12 @@ export interface FinalsLeaderboard {
   at: number;
 }
 
-/** GET /api/finals：决赛公开榜 + 已发现的决赛赛题 + 学习部分提测配置 */
+/** GET /api/finals：决赛公开榜 + 已发现的决赛赛题 + 学习/黑客松提测配置 */
 export interface FinalsPayload {
   leaderboard: FinalsLeaderboard;
   questions: FinalsQuestionInfo[];
   learningSubmission: PlayoffSubmission | null;
+  hackathonSubmission?: PlayoffSubmission | null;
   generatedAt: string;
 }
 

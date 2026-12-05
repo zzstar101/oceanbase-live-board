@@ -353,13 +353,13 @@ describe('public read-only MCP tools', () => {
     expect(JSON.stringify(perfOut)).not.toContain('Secret');
 
     const cutoffOut = await call(pubClient, 'analyze_cutoff', { boardId: 'finals-total' });
-    expect(cutoffOut.targetRank).toBe(10);
+    expect(cutoffOut.targetRank).toBe(20);
     const teamOut = await call(pubClient, 'get_team', { groupId: 2 });
     expect(teamOut.entries.map((e: any) => e.boardId)).toContain('finals-total');
     expect(teamOut.entries.map((e: any) => e.boardId)).toContain('finals-performance');
     expect(teamOut.entries.map((e: any) => e.boardId)).not.toContain('finals-prompt');
 
-    for (const id of ['finals-total', 'finals-performance', 'finals-prompt', 'q600083']) {
+    for (const id of ['finals-total', 'finals-performance', 'finals-prompt', 'q600083', 'q600085']) {
       expect((await call(pubClient, 'predict_score_time', { boardId: id, submittedAt: iso(NOW) })).status).toBe('unsupported');
     }
   });

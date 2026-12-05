@@ -10,7 +10,11 @@ import {
 } from '../shared/finals.ts';
 import { cutoffs, localRanks, nextTier, searchRows } from '../shared/insights.ts';
 import { buildPlayoffTeamMeta, playoffRowToTimingRow } from '../shared/playoff.ts';
-import { filterPreliminaryBoards } from '../shared/preliminary.ts';
+import {
+  FINAL_HACKATHON_QUESTION_ID,
+  FINAL_LEARNING_QUESTION_ID,
+  filterPreliminaryBoards,
+} from '../shared/preliminary.ts';
 import { predict } from '../shared/predict.ts';
 import { promotionModel } from '../shared/promotion.ts';
 import { filterByProvince } from '../shared/province.ts';
@@ -319,13 +323,13 @@ export function registerBoardTools(server: McpServer, source: McpDataSource = de
   }));
 
   server.registerTool('oceanbase_analyze_cutoff', {
-    title: '分析分数线与晋级差距', description: '计算分数线、同分名次和队伍差距。rank默认初赛100、加赛50、决赛10；province指定时分析省内队伍并重算名次。groupId可选，返回该队差距；人数或有效分数不足时分数线为null。',
+    title: '分析分数线与晋级差距', description: '计算分数线、同分名次和队伍差距。rank默认初赛100、加赛50、决赛20；province指定时分析省内队伍并重算名次。groupId可选，返回该队差距；人数或有效分数不足时分数线为null。',
     inputSchema: z.object({ boardId: boardIdSchema, rank: z.number().int().min(1).max(100000).optional(), groupId: groupIdSchema.optional(), province: provinceSchema.optional() }).strict(), outputSchema, annotations,
   }, (args) => run(async () => {
     const b = await loadBoard(source, args.boardId, now());
     if (!b) return missing(args.boardId);
     if (b.failed) return unavailable(b);
-    const targetRank = args.rank ?? (b.board.kind === 'finals' ? 10 : b.board.kind === 'playoff' ? 50 : 100);
+    const targetRank = args.rank ?? (b.board.kind === 'finals' ? 20 : b.board.kind === 'playoff' ? 50 : 100);
     if (b.notPublished) {
       return { ok: true, status: 'not_published', board: b.board, meta: b.meta, coverage: coverage(b), scope: args.province ? 'province' : 'board', province: args.province ?? null,
         targetRank, cutoffScore: null, availableTeams: 0, team: null, teamStatus: args.groupId == null ? 'not_requested' : 'not_found', gap: null,
@@ -362,7 +366,11 @@ export function registerBoardTools(server: McpServer, source: McpDataSource = de
     inputSchema: z.object({ boardId: boardIdSchema, submittedAt: z.iso.datetime({ offset: true }).describe('提交时刻，必须明确时区，例如 2026-11-09T12:00:00+08:00') }).strict(), outputSchema, annotations,
   }, ({ boardId, submittedAt }) => run(async () => {
     if (boardId === 'total') return { ok: true, status: 'unsupported', supported: false, boardId, predictionBoardId: null, prediction: null, reason: '总榜没有提交维度' };
-    if (boardId.startsWith('finals-') || boardId === 'q600083') {
+    if (
+      boardId.startsWith('finals-') ||
+      boardId === `q${FINAL_LEARNING_QUESTION_ID}` ||
+      boardId === `q${FINAL_HACKATHON_QUESTION_ID}`
+    ) {
       return { ok: true, status: 'unsupported', supported: false, boardId, predictionBoardId: null, prediction: null, reason: '决赛公开榜无提交与完成时间字段，不提供 ETA' };
     }
     const alias = boardId.startsWith('playoff-');

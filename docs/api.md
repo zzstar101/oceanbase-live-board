@@ -9,7 +9,7 @@ Bun 本地服务与 Cloudflare Worker 共用同一套 Hono 路由（`src/server/
 | `GET /mcp` | 独立 MCP 文档页；不依赖榜单获取或实时连接，Pages 下指向配置的 `liveOrigin` |
 | `GET /api/snapshot[?force=1]` | 总榜 + 全部赛道（约 1.3 MB，gzip 后约 200 KB）；`X-Source` 头说明来源；所有榜单都为空时 502 |
 | `GET /api/board/<id>` | 单个榜单，`id` = `total` / `q600071` / `600071` |
-| `GET /api/finals` | 决赛首屏：公开决赛榜（`published` / `rows`）、决赛赛题列表（含 `600083`）与学习部分提测配置 |
+| `GET /api/finals` | 决赛首屏：公开决赛榜（`published` / `rows`）、决赛赛题列表（含 `600083`、`600085`）与学习/黑客松提测配置 |
 | `GET /api/finals/export.csv?sort=total\|performance\|prompt[&province=<省份全称>]` | 决赛导出 CSV（含综合/学习/黑客松分、性能与 Prompt 原始分/名次/参考排名分及晋级路径，按 `groupId` 补齐省份/导师） |
 | `GET /api/playoff` | 加赛首屏：入口、提测配置、题目介绍（`entry` / `submission` / `question`） |
 | `GET /api/playoff/leaderboard?board=combined\|performance\|prompt[&questionId=600081][&pageNo=1&pageSize=100]` | 加赛榜；不传 `questionId` 时服务端从 `playoff/entry` 取；`pageNo` 1–10000，`pageSize` 1–100 |
@@ -90,5 +90,5 @@ camp 配置   GET .../testplatform/camp/queryTestPlatformCampDetail?campId=21
 ```
 
 - `published: false` 时 `rows` 为空；开榜后 `rows[]` 返回 `rank`、`groupId`、`groupName`、`schoolNames[]`、`totalScore`、`learningScore`（满分 40）、`hackathonScore`（满分 80）、`performanceRaw`、`promptRaw`（后两项为高精度十进制字符串，不含时间戳）。
-- 性能榜与 Agent Prompt 榜从 `rows` 派生：按十进制字符串去除前导/尾随 0 后精确降序排列，同分并列（1, 1, 3…）。
-- `webQueryTestPlatformQuestionList` 已包含决赛学习题 `600083`（`queryTestPlatformScoreList` 返回 508），服务端通过白名单与 `campDetail.preCompetitionIds` 将其隔离在初赛快照之外。
+- 性能榜与 Agent Prompt 榜从 `rows` 派生：按十进制字符串去除前导/尾随 0 后精确降序排列，同分并列（1, 1, 3…）。黑客松（`600085`，`resultFormat=FINAL_HACKATHON`，`maxScore=80`，12-05 08:00 ~ 24:00 限 5 次）性能原始分为 `静态 QPS + 更新 QPS`。
+- `webQueryTestPlatformQuestionList` 已包含决赛学习题 `600083` 与黑客松题 `600085`（`queryTestPlatformScoreList` 均返回 508），服务端通过白名单与 `campDetail.preCompetitionIds` 将其隔离在初赛快照之外。

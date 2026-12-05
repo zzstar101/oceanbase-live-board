@@ -5,11 +5,18 @@ import type { Board, FinalsBoardKey, FinalsRow, PlayoffRow, Row } from './types.
 export const FINALS_LEARNING_START_AT = Date.parse('2026-12-02T00:00:00+08:00');
 export const FINALS_LEARNING_END_AT = Date.parse('2026-12-05T00:00:00+08:00');
 export const FINALS_HACKATHON_RELEASE_AT = Date.parse('2026-12-05T08:00:00+08:00');
+export const FINALS_HACKATHON_END_AT = Date.parse('2026-12-06T00:00:00+08:00');
 export const FINALS_LEARNING_REVIEW_END_AT = Date.parse('2026-12-07T00:00:00+08:00');
 
 export const FINALS_OFFICIAL_URL = 'https://open.oceanbase.com/competition/final';
 export const FINALS_LEARNING_URL = 'https://open.oceanbase.com/train/detail/21?questionId=600083';
+export const FINALS_HACKATHON_URL = 'https://open.oceanbase.com/train/detail/21?questionId=600085';
 export const FINALS_RULES_URL = 'https://oceanbase.yuque.com/org-wiki-obtech-vh7w9r/hc3pio/ev10379kbn5y9he7';
+export const FINALS_HACKATHON_DOC_URL = 'https://oceanbase.yuque.com/org-wiki-obtech-vh7w9r/hc3pio/zpei7a818plbmoc3';
+export const FINALS_SELFTEST_DOC_URL = 'https://oceanbase.yuque.com/org-wiki-obtech-vh7w9r/hc3pio/scfrvek3bvp9wnfu';
+
+/** 决赛默认关注线：全国奖项共 20 支队伍（1+1+2+3+13）。 */
+export const FINALS_CUTOFF_RANK = 20;
 
 const EPS = 1e-9;
 

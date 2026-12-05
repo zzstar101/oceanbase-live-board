@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { fmtHM, fmtScore, timeAgo } from '../../shared/format.ts';
-import type { FinalsChange, FinalsTeamRow } from '../../shared/finals.ts';
+import { FINALS_CUTOFF_RANK, type FinalsChange, type FinalsTeamRow } from '../../shared/finals.ts';
 import { filterByProvince, provinceShort } from '../../shared/province.ts';
 import { useNow } from '../lib/hooks.ts';
 import { useStars } from '../lib/stars.ts';
@@ -54,11 +54,16 @@ export function FinalsBreakdownPanel({
     tone,
     count: list.length,
     bestRank: list[0]?.rank ?? null,
-    top10: list.filter((t) => t.rank <= 10).length,
+    top20: list.filter((t) => t.rank <= FINALS_CUTOFF_RANK).length,
     avgTotal: avgOf(list.map((t) => t.totalScore)),
     avgLearning: avgOf(list.map((t) => t.learningScore)),
     avgHackathon: avgOf(list.map((t) => t.hackathonScore)),
   });
+
+  const cutoff20 = ordered.length >= FINALS_CUTOFF_RANK ? ordered[FINALS_CUTOFF_RANK - 1]! : null;
+  const near20 = cutoff20
+    ? ordered.slice(Math.max(0, FINALS_CUTOFF_RANK - 8), Math.min(ordered.length, FINALS_CUTOFF_RANK + 8))
+    : [];
 
   const cohorts = hasCohorts
     ? [
@@ -125,7 +130,12 @@ export function FinalsBreakdownPanel({
                     row && 'cursor-pointer hover:bg-brand-50/60 dark:hover:bg-brand-500/10',
                   )}
                 >
-                  <td className="px-3 py-2 font-medium">{n === 1 ? '第 1 名' : `前 ${n} 名`}</td>
+                  <td className="px-3 py-2 font-medium">
+                    {n === 1 ? '第 1 名' : `前 ${n} 名`}
+                    {n === FINALS_CUTOFF_RANK && (
+                      <span className="badge ml-1.5 bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">奖项线</span>
+                    )}
+                  </td>
                   <td className="max-w-[12rem] truncate px-3 py-2">
                     {row ? (
                       <span className="inline-flex items-center gap-2">
@@ -146,6 +156,57 @@ export function FinalsBreakdownPanel({
         </div>
       </div>
 
+      {cutoff20 && (
+        <div>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <h3 className="card-title">前 {FINALS_CUTOFF_RANK} 名线附近队伍</h3>
+            <Pill tone="amber">线 {fmtScore(cutoff20.totalScore, 2)} 分</Pill>
+          </div>
+          <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
+            <table className="w-full min-w-[540px] text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-left text-xs text-slate-500 dark:border-slate-700">
+                  <th className="px-3 py-2 font-medium">名次</th>
+                  <th className="px-3 py-2 font-medium">队伍</th>
+                  <th className="px-3 py-2 text-right font-medium">综合分</th>
+                  <th className="px-3 py-2 text-right font-medium">距第 {FINALS_CUTOFF_RANK} 名线</th>
+                  <th className="px-3 py-2 text-right font-medium">状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                {near20.map((t) => {
+                  const gap = t.totalScore - cutoff20.totalScore;
+                  const qualified = t.rank <= FINALS_CUTOFF_RANK || gap >= -1e-9;
+                  return (
+                    <tr
+                      key={t.key}
+                      onClick={() => onOpen(t.key)}
+                      className="cursor-pointer border-b border-slate-100 last:border-0 hover:bg-brand-50/60 dark:border-slate-800 dark:hover:bg-brand-500/10"
+                    >
+                      <td className="num px-3 py-2 font-medium">
+                        <RankBadge rank={t.rank} />
+                      </td>
+                      <td className="max-w-[12rem] truncate px-3 py-2 font-medium">{t.name}</td>
+                      <td className="num px-3 py-2 text-right font-semibold">{fmtScore(t.totalScore, 2)}</td>
+                      <td className="num px-3 py-2 text-right text-slate-500">
+                        {gap >= 0 ? `+${fmtScore(gap, 2)}` : fmtScore(gap, 2)}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {qualified ? (
+                          <span className="badge bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">前 {FINALS_CUTOFF_RANK} 区</span>
+                        ) : (
+                          <span className="text-xs text-slate-400">追赶中</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {cohorts.length > 0 && (
         <div>
           <h3 className="card-title mb-2">晋级路径表现对比（按初赛/加赛队伍 ID 关联）</h3>
@@ -162,9 +223,9 @@ export function FinalsBreakdownPanel({
                     <dd className="num mt-0.5 text-sm font-semibold">{fmtScore(c.avgTotal, 2)}</dd>
                   </div>
                   <div>
-                    <dt className="text-slate-500">最高名次 / 前10</dt>
+                    <dt className="text-slate-500">最高名次 / 前{FINALS_CUTOFF_RANK}</dt>
                     <dd className="num mt-0.5 text-sm font-semibold">
-                      {c.bestRank == null ? '—' : `#${c.bestRank}`} · {c.top10} 队
+                      {c.bestRank == null ? '—' : `#${c.bestRank}`} · {c.top20} 队
                     </dd>
                   </div>
                   <div>

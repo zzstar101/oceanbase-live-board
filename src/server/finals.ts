@@ -5,6 +5,7 @@
 //   题目列表  GET /testplatform/question/webQueryTestPlatformQuestionList?rpcFromType=0&campId=21&pageSize=200&pageNo=1
 //   提测配置  GET /testplatform/taskrecord/submissionOptions?questionId=600083
 import {
+  FINAL_HACKATHON_QUESTION_ID,
   FINAL_LEARNING_QUESTION_ID,
   PLAYOFF_QUESTION_ID,
   PRELIMINARY_QUESTION_IDS,
@@ -147,7 +148,7 @@ export async function getFinalsQuestions({ force = false } = {}): Promise<Finals
   return questionsC.value
     .filter((q) => {
       if (q.id === PLAYOFF_QUESTION_ID || PRELIMINARY_QUESTION_IDS.has(q.id)) return false;
-      if (q.id === FINAL_LEARNING_QUESTION_ID) return true;
+      if (q.id === FINAL_LEARNING_QUESTION_ID || q.id === FINAL_HACKATHON_QUESTION_ID) return true;
       if (finalIds?.has(q.id)) return true;
       if (isFinalsQuestionName(q.name)) return true;
       return campId === 21 && !preIds?.has(q.id);
@@ -160,17 +161,19 @@ export async function getFinalsQuestions({ force = false } = {}): Promise<Finals
     }));
 }
 
-/** 决赛页首屏数据：公开决赛榜 + 决赛赛题列表 + 学习部分提测配置。 */
+/** 决赛页首屏数据：公开决赛榜 + 决赛赛题列表 + 学习/黑客松提测配置。 */
 export async function getFinalsPayload({ force = false } = {}): Promise<FinalsPayload> {
-  const [leaderboard, questions, learningSubmission] = await Promise.all([
+  const [leaderboard, questions, learningSubmission, hackathonSubmission] = await Promise.all([
     getFinalsLeaderboard({ force }),
     getFinalsQuestions({ force }).catch(() => []),
     getPlayoffSubmission(FINAL_LEARNING_QUESTION_ID, { force }).catch(() => null),
+    getPlayoffSubmission(FINAL_HACKATHON_QUESTION_ID, { force }).catch(() => null),
   ]);
   return {
     leaderboard,
     questions,
     learningSubmission: learningSubmission?.value ?? null,
+    hackathonSubmission: hackathonSubmission?.value ?? null,
     generatedAt: new Date().toISOString(),
   };
 }

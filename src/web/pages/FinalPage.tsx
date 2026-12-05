@@ -5,13 +5,18 @@ import {
   buildFinalsTeamMeta,
   buildFinalsTeams,
   diffFinalsTeams,
+  FINALS_CUTOFF_RANK,
+  FINALS_HACKATHON_DOC_URL,
+  FINALS_HACKATHON_END_AT,
   FINALS_HACKATHON_RELEASE_AT,
+  FINALS_HACKATHON_URL,
   FINALS_LEARNING_END_AT,
   FINALS_LEARNING_REVIEW_END_AT,
   FINALS_LEARNING_START_AT,
   FINALS_LEARNING_URL,
   FINALS_OFFICIAL_URL,
   FINALS_RULES_URL,
+  FINALS_SELFTEST_DOC_URL,
   finalsTabTeams,
   finalsTeamToRow,
   searchFinalsTeams,
@@ -86,7 +91,7 @@ export function FinalPage() {
 
   useEffect(() => {
     void loadFinals().finally(() => setLoading(false));
-    const id = setInterval(() => void loadFinals(true), REFRESH_MS);
+    const id = setInterval(() => void loadFinals(false), REFRESH_MS);
     return () => clearInterval(id);
   }, [loadFinals]);
 
@@ -181,7 +186,7 @@ export function FinalPage() {
 
   const selectedTeam = search.team ? teams.find((t) => t.key === search.team) ?? null : null;
   const top = teams.slice().sort((a, b) => a.rank - b.rank)[0] ?? null;
-  const top10 = teams.slice().sort((a, b) => a.rank - b.rank)[9] ?? null;
+  const top20 = teams.slice().sort((a, b) => a.rank - b.rank)[FINALS_CUTOFF_RANK - 1] ?? null;
 
   const stage = useMemo(() => {
     if (now < FINALS_LEARNING_START_AT) {
@@ -193,8 +198,11 @@ export function FinalPage() {
     if (now < FINALS_HACKATHON_RELEASE_AT) {
       return { pill: '等待黑客松公布', tone: 'amber' as const, label: '距黑客松赛题公布', countdown: fmtCountdown(FINALS_HACKATHON_RELEASE_AT - now) };
     }
+    if (now < FINALS_HACKATHON_END_AT) {
+      return { pill: '黑客松进行中', tone: 'green' as const, label: '距黑客松提测截止（24:00）', countdown: fmtCountdown(FINALS_HACKATHON_END_AT - now) };
+    }
     if (now < FINALS_LEARNING_REVIEW_END_AT) {
-      return { pill: '人工判分 · 黑客松进行中', tone: 'brand' as const, label: '学习部分判分期', countdown: fmtCountdown(FINALS_LEARNING_REVIEW_END_AT - now) };
+      return { pill: '黑客松已截稿 · 学习判分中', tone: 'brand' as const, label: '距学习部分人工判分结束', countdown: fmtCountdown(FINALS_LEARNING_REVIEW_END_AT - now) };
     }
     return { pill: '决赛黑客松 / 答辩阶段', tone: 'brand' as const, label: '赛程状态', countdown: '12 月中旬线下黑客松与现场答辩' };
   }, [now]);
@@ -202,7 +210,10 @@ export function FinalPage() {
   const questionLinks = useMemo(() => {
     const list = payload?.questions ?? [];
     if (list.length) return list;
-    return [{ id: 600083, name: '决赛-学习部分', introduce: null, source: FINALS_LEARNING_URL }];
+    return [
+      { id: 600085, name: '决赛-黑客松部分', introduce: null, source: FINALS_HACKATHON_URL },
+      { id: 600083, name: '决赛-学习部分', introduce: null, source: FINALS_LEARNING_URL },
+    ];
   }, [payload?.questions]);
 
   const tabs: [FinalTab, string][] = [
@@ -223,12 +234,12 @@ export function FinalPage() {
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs sm:text-sm">
             <span className="badge bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">学习部分 40 分（原始 × 0.4）</span>
-            <span className="badge bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">性能排名分 40 分</span>
+            <span className="badge bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300">性能排名分 40 分（静态 QPS + 更新 QPS）</span>
             <span className="badge bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">Agent Prompt 排名分 40 分</span>
-            <span className="text-slate-500 dark:text-slate-400">实时榜满分 120 分 · 现场答辩规则待公布</span>
+            <span className="text-slate-500 dark:text-slate-400">实时榜满分 120 分 · 全国奖项 20 队 · 答辩规则待公布</span>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-slate-500 sm:text-sm dark:text-slate-400">
-            决赛由初赛直通 50 强与加赛 50 强共 100 支队伍角逐。性能与 Prompt 子榜分别按名次递减折算：<span className="num">max(40 − 0.5 × (r − 1), 0)</span>。
+            黑客松题目「基于 seekdb 的图文混合检索与性能优化」已开赛（12-05 08:00 ~ 24:00，每队限 5 次），性能与 Prompt 子榜分别按名次折算：<span className="num">max(40 − 0.5 × (r − 1), 0)</span>。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -237,11 +248,17 @@ export function FinalPage() {
               {q.name} ({q.id}) ↗
             </a>
           ))}
+          <a className="btn" href={FINALS_HACKATHON_DOC_URL} target="_blank" rel="noreferrer">
+            黑客松赛题 ↗
+          </a>
+          <a className="btn" href={FINALS_SELFTEST_DOC_URL} target="_blank" rel="noreferrer">
+            自测说明 ↗
+          </a>
           <a className="btn" href={FINALS_OFFICIAL_URL} target="_blank" rel="noreferrer">
             官方决赛榜 ↗
           </a>
           <a className="btn" href={FINALS_RULES_URL} target="_blank" rel="noreferrer">
-            决赛规则 ↗
+            算分规则 ↗
           </a>
           <button
             type="button"
@@ -260,15 +277,15 @@ export function FinalPage() {
       <div className="mt-3 grid gap-2 border-t border-slate-100 pt-3 text-xs text-slate-600 sm:grid-cols-3 dark:border-slate-800 dark:text-slate-300">
         <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/40">
           <div className="font-medium text-slate-800 dark:text-slate-100">1. 学习部分（600083）</div>
-          <div className="mt-0.5 text-slate-500 dark:text-slate-400">12-02 ~ 12-04 提测（每日限 3 次，最后一次为准），12-05 ~ 12-06 人工判分</div>
+          <div className="mt-0.5 text-slate-500 dark:text-slate-400">12-02 ~ 12-04 提测已截止，12-05 ~ 12-06 人工判分（原始分 × 0.4，满分 40 分）</div>
         </div>
         <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/40">
-          <div className="font-medium text-slate-800 dark:text-slate-100">2. 黑客松部分</div>
-          <div className="mt-0.5 text-slate-500 dark:text-slate-400">12-05 08:00 公布赛题，含性能与 Agent Prompt 两个独立子题</div>
+          <div className="font-medium text-slate-800 dark:text-slate-100">2. 黑客松部分（600085）</div>
+          <div className="mt-0.5 text-slate-500 dark:text-slate-400">12-05 08:00 ~ 24:00 · 限 5 次提交；8 项 mysqltest 准入，性能 = 静态 + 更新 QPS，与 agent/conversation.json 同提交评测</div>
         </div>
         <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/40">
-          <div className="font-medium text-slate-800 dark:text-slate-100">3. 线下黑客松与答辩</div>
-          <div className="mt-0.5 text-slate-500 dark:text-slate-400">12 月中旬现场举行，答辩评分规则与权重将在答辩前公布</div>
+          <div className="font-medium text-slate-800 dark:text-slate-100">3. 线下答辩与奖项</div>
+          <div className="mt-0.5 text-slate-500 dark:text-slate-400">12 月中旬线下答辩（规则与权重待公布）；全国奖项共 20 支队伍（1+1+2+3+13）</div>
         </div>
       </div>
 
@@ -346,9 +363,9 @@ export function FinalPage() {
                     sub={top ? `总分 ${fmtScore(top.totalScore, 2)}（学习 ${fmtScore(top.learningScore, 2)} + 黑客松 ${fmtScore(top.hackathonScore, 2)}）` : '暂无成绩'}
                   />
                   <Stat
-                    label="前 10 名线"
-                    value={fmtScore(top10?.totalScore ?? null, 2)}
-                    sub={top10 ? `第 10 名：${top10.name}` : `当前上榜 ${teams.length} 队`}
+                    label={`前 ${FINALS_CUTOFF_RANK} 名线`}
+                    value={fmtScore(top20?.totalScore ?? null, 2)}
+                    sub={top20 ? `第 ${FINALS_CUTOFF_RANK} 名：${top20.name}` : `当前上榜 ${teams.length} 队，不足 ${FINALS_CUTOFF_RANK} 队`}
                   />
                   <Stat
                     label="数据更新"
@@ -430,14 +447,22 @@ export function FinalPage() {
                     </nav>
                     <div className={tab === 'rank' ? 'min-w-0 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:[contain:size]' : 'min-w-0 p-4 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:[contain:size]'}>
                       {tab === 'rank' && (
-                        <FinalsTable
-                          rows={shownRows}
-                          sort={sort}
-                          province={search.province || ''}
-                          query={search.q || ''}
-                          changes={changeMap}
-                          onOpen={openTeam}
-                        />
+                        teams.length === 0 ? (
+                          <div className="py-16">
+                            <Empty>
+                              官方决赛实时榜已开放，当前暂无已评出成绩（黑客松 12-05 08:00 ~ 24:00 进行中，学习部分 12-05 ~ 12-06 人工判分）；页面每 30 秒自动刷新。
+                            </Empty>
+                          </div>
+                        ) : (
+                          <FinalsTable
+                            rows={shownRows}
+                            sort={sort}
+                            province={search.province || ''}
+                            query={search.q || ''}
+                            changes={changeMap}
+                            onOpen={openTeam}
+                          />
+                        )
                       )}
                       {tab === 'dist' && (
                         <ScoreDist
@@ -445,21 +470,27 @@ export function FinalPage() {
                           rows={distProvinceRows}
                           province={search.province || ''}
                           digits={sort === 'total' ? 2 : 4}
+                          tiers={[1, 3, 10, FINALS_CUTOFF_RANK, 50]}
+                          nextTiers={[50, FINALS_CUTOFF_RANK, 10, 3, 1]}
                           onOpen={openTeam}
                         />
                       )}
                       {tab === 'region' && (
-                        <RegionPanel
-                          board={regionBoard}
-                          rows={totalRows}
-                          provinces={provinces}
-                          province={search.province || ''}
-                          onProvince={(p) => setSearch({ province: p || undefined, team: undefined })}
-                          onSchool={(school) => {
-                            setQDraft(school);
-                            setSearch({ q: school, team: undefined });
-                          }}
-                        />
+                        totalRows.length === 0 ? (
+                          <Empty>暂无上榜队伍，出分后将展示省份与学校分布。</Empty>
+                        ) : (
+                          <RegionPanel
+                            board={regionBoard}
+                            rows={totalRows}
+                            provinces={provinces}
+                            province={search.province || ''}
+                            onProvince={(p) => setSearch({ province: p || undefined, team: undefined })}
+                            onSchool={(school) => {
+                              setQDraft(school);
+                              setSearch({ q: school, team: undefined });
+                            }}
+                          />
+                        )
                       )}
                       {tab === 'breakdown' && <FinalsBreakdownPanel teams={provinceRows} onOpen={openTeam} />}
                     </div>
