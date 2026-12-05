@@ -21,7 +21,7 @@ import type {
 import { getPlayoffSubmission } from './playoff.ts';
 import { cached, errMsg, getCampDetail, getConfig, getJson, getQuestions, trackSource } from './upstream.ts';
 
-const FINALS_BOARD_KEYS: FinalsBoardKey[] = ['total', 'performance', 'prompt'];
+const FINALS_BOARD_KEYS: FinalsBoardKey[] = ['total', 'recalc', 'performance', 'prompt'];
 /** 决赛榜短缓存 10 秒，配合 Worker 10s/30s 边缘缓存与前端 15 秒轮询。 */
 const FINALS_TTL_MS = 10_000;
 

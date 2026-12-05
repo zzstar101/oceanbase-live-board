@@ -135,7 +135,14 @@ export function FinalsTable({
       }),
       col.accessor((r) => undef(finalsTabRank(r, sort)), {
         id: 'rank',
-        header: sort === 'total' ? '名次' : sort === 'performance' ? '性能名次' : 'Prompt 名次',
+        header:
+          sort === 'total'
+            ? '名次'
+            : sort === 'recalc'
+              ? '重算名次'
+              : sort === 'performance'
+                ? '性能名次'
+                : 'Prompt 名次',
         sortFn: 'basic',
         sortUndefined: 'last',
         cell: (c) => {
@@ -145,12 +152,18 @@ export function FinalsTable({
           return (
             <div className="flex items-center gap-1.5">
               <RankBadge rank={rank ?? 0} />
-              {ch && ch.prevRank != null && rank != null && <RankDelta d={ch.prevRank - rank} />}
+              {sort === 'recalc' ? (
+                <span title={`官方当前第 ${r.rank} 名`}>
+                  <RankDelta d={r.rank - r.recalcRank} />
+                </span>
+              ) : (
+                ch && ch.prevRank != null && rank != null && <RankDelta d={ch.prevRank - rank} />
+              )}
               {local && <span className="num text-[11px] text-slate-400">省内 {local.get(r)}</span>}
             </div>
           );
         },
-        meta: { className: 'w-[4.5rem] sm:w-[7.5rem]' },
+        meta: { className: sort === 'recalc' ? 'w-[5.25rem] sm:w-[8.25rem]' : 'w-[4.5rem] sm:w-[7.5rem]' },
       }),
       col.accessor('name', {
         header: '队伍',
@@ -179,6 +192,11 @@ export function FinalsTable({
               {sort === 'total' && (
                 <div className="num mt-0.5 text-[11px] text-slate-400 sm:hidden">
                   学习 {fmtScore(r.learningScore, 2)} · 黑客松 {fmtScore(r.hackathonScore, 2)}
+                </div>
+              )}
+              {sort === 'recalc' && (
+                <div className="num mt-0.5 text-[11px] text-slate-400 sm:hidden">
+                  性能 {fmtScore(r.performancePointsEst ?? 0, 1)} + Prompt {fmtScore(r.promptPointsEst ?? 0, 1)} · 官方 #{r.rank} ({fmtScore(r.totalScore, 2)})
                 </div>
               )}
             </div>
@@ -244,6 +262,67 @@ export function FinalsTable({
       ]);
     }
 
+    if (sort === 'recalc') {
+      return col.columns([
+        ...baseCols,
+        col.accessor((r) => r.performancePointsEst ?? 0, {
+          id: 'recalcPerf',
+          header: '性能分',
+          sortFn: 'basic',
+          sortDescFirst: true,
+          cell: (c) => {
+            const r = c.row.original;
+            return (
+              <div className="num text-slate-700 dark:text-slate-300">
+                <span>{fmtScore(c.getValue(), 1)}</span>
+                {r.performanceRank != null && (
+                  <span className="ml-1 text-[11px] text-slate-400">#{r.performanceRank}</span>
+                )}
+              </div>
+            );
+          },
+          meta: { className: 'hidden sm:table-cell text-right whitespace-nowrap w-[6.5rem]' },
+        }),
+        col.accessor((r) => r.promptPointsEst ?? 0, {
+          id: 'recalcPrompt',
+          header: 'Prompt 分',
+          sortFn: 'basic',
+          sortDescFirst: true,
+          cell: (c) => {
+            const r = c.row.original;
+            return (
+              <div className="num text-slate-700 dark:text-slate-300">
+                <span>{fmtScore(c.getValue(), 1)}</span>
+                {r.promptRank != null && (
+                  <span className="ml-1 text-[11px] text-slate-400">#{r.promptRank}</span>
+                )}
+              </div>
+            );
+          },
+          meta: { className: 'hidden sm:table-cell text-right whitespace-nowrap w-[6.75rem]' },
+        }),
+        col.accessor('recalcTotalScore', {
+          header: '重算总分',
+          sortFn: 'basic',
+          sortDescFirst: true,
+          cell: (c) => {
+            const r = c.row.original;
+            const hint =
+              r.learningScore > 0
+                ? `官方当前 ${fmtScore(r.totalScore, 2)} 分（含学习分 ${fmtScore(r.learningScore, 2)}）`
+                : `官方当前 ${fmtScore(r.totalScore, 2)} 分`;
+            return (
+              <div className="flex items-center justify-end gap-1.5" title={hint}>
+                <ScoreDelta d={r.recalcTotalScore - r.totalScore} />
+                <span className="num font-semibold text-slate-900 dark:text-slate-100">{fmtScore(r.recalcTotalScore, 2)}</span>
+              </div>
+            );
+          },
+          meta: { className: 'text-right whitespace-nowrap w-[7.5rem] sm:w-[9.5rem]' },
+        }),
+      ]);
+    }
+
     if (sort === 'performance') {
       return col.columns([
         ...baseCols,
@@ -301,7 +380,7 @@ export function FinalsTable({
   if (!rows.length) {
     return (
       <Empty>
-        {sort === 'total'
+        {sort === 'total' || sort === 'recalc'
           ? '没有符合条件的决赛队伍'
           : sort === 'performance'
             ? '暂无有效的性能子题成绩'
@@ -373,9 +452,11 @@ export function FinalsTable({
         点击任意一行查看该队学习/黑客松分拆与晋级履历。{province ? '「省内」为当前省份筛选后的名次；' : ''}
         {sort === 'total'
           ? '综合分 = 学习得分（40）+ 黑客松得分（80），答辩规则待官方公布。'
-          : sort === 'performance'
-            ? '性能原始分 = 静态 QPS + 更新 QPS（越高越好，8 项 mysqltest 全过准入），按十进制高精度降序、同分并列；参考排名分 = max(40 − 0.5×(名次−1), 0)。'
-            : 'Prompt 原始分按十进制高精度降序排列、同分并列；参考排名分 = max(40 − 0.5×(名次−1), 0)。'}
+          : sort === 'recalc'
+            ? '按官方规则对当前公开榜去重重算：每队仅计最优一次，性能/Prompt 分别按子榜名次折算 max(40 − 0.5×(r−1), 0) 后与学习分求和；箭头与分差为相对官方当前总榜的变化，待官方修复后将与综合榜一致。'
+            : sort === 'performance'
+              ? '性能原始分 = 静态 QPS + 更新 QPS（越高越好，8 项 mysqltest 全过准入），按十进制高精度降序、同分并列；参考排名分 = max(40 − 0.5×(名次−1), 0)。'
+              : 'Prompt 原始分按十进制高精度降序排列、同分并列；参考排名分 = max(40 − 0.5×(名次−1), 0)。'}
       </p>
     </div>
   );
