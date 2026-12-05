@@ -92,6 +92,6 @@ camp 配置   GET .../testplatform/camp/queryTestPlatformCampDetail?campId=21
 ```
 
 - `published: false` 时 `rows` 为空；开榜后 `rows[]` 返回 `rank`、`groupId`、`groupName`、`schoolNames[]`、`totalScore`、`learningScore`（满分 40）、`hackathonScore`（满分 80）、`performanceRaw`、`promptRaw`（后两项为高精度十进制字符串，不含时间戳）。
-- 性能榜与 Agent Prompt 榜从 `rows` 派生：按十进制字符串去除前导/尾随 0 后精确降序排列，同分并列（1, 1, 3…）。黑客松（`600085`，`resultFormat=FINAL_HACKATHON`，`maxScore=80`，12-05 08:00 ~ 24:00 限 5 次）性能原始分为 `静态 QPS + 更新 QPS`。
+- 性能榜与 Agent Prompt 榜从 `rows` 派生：按十进制字符串去除前导/尾随 0 后精确降序排列，同分并列（1, 1, 3…）。黑客松（`600085`，`resultFormat=FINAL_HACKATHON`，`maxScore=80`，12-05 08:00 ~ 12-06 01:00 限 5 次）性能原始分为 `静态 QPS + 更新 QPS`。
 - `webQueryTestPlatformQuestionList` 已包含决赛学习题 `600083` 与黑客松题 `600085`（`queryTestPlatformScoreList` 均返回 508），服务端通过白名单与 `campDetail.preCompetitionIds` 将其隔离在初赛快照之外。
 - Worker 端通过 `FinalsHistory` SQLite Durable Object 与每分钟 Cron（赛后自动降频并最终停机）在规范化内容哈希变化时记录决赛帧，可通过 `GET /api/finals/history` 与 `GET /api/finals/history.jsonl` 导出历史变化。

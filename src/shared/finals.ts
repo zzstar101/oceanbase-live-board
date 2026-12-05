@@ -5,7 +5,7 @@ import type { Board, FinalsBoardKey, FinalsRow, PlayoffRow, Row } from './types.
 export const FINALS_LEARNING_START_AT = Date.parse('2026-12-02T00:00:00+08:00');
 export const FINALS_LEARNING_END_AT = Date.parse('2026-12-05T00:00:00+08:00');
 export const FINALS_HACKATHON_RELEASE_AT = Date.parse('2026-12-05T08:00:00+08:00');
-export const FINALS_HACKATHON_END_AT = Date.parse('2026-12-06T00:00:00+08:00');
+export const FINALS_HACKATHON_END_AT = Date.parse('2026-12-06T01:00:00+08:00');
 export const FINALS_LEARNING_REVIEW_END_AT = Date.parse('2026-12-07T00:00:00+08:00');
 
 export const FINALS_OFFICIAL_URL = 'https://open.oceanbase.com/competition/final';

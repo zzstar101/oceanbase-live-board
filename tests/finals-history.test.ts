@@ -138,9 +138,10 @@ describe('FinalsHistoryStore SQLite recording & export', () => {
 });
 
 describe('shouldRunFinalsCron schedule throttling', () => {
-  test('runs every minute until Dec 8, every 15 minutes until Dec 25, then stops completely', () => {
+  test('runs every minute until Dec 10, every 15 minutes until Dec 25, then stops completely', () => {
     expect(shouldRunFinalsCron(Date.parse('2026-12-05T20:01:00+08:00'))).toBe(true);
-    expect(shouldRunFinalsCron(Date.parse('2026-12-07T23:59:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-08T18:03:00+08:00'))).toBe(true);
+    expect(shouldRunFinalsCron(Date.parse('2026-12-09T23:59:00+08:00'))).toBe(true);
 
     // Note: UTC epoch minutes align directly with :00 / :15 / :30 / :45 in +08:00 too
     expect(shouldRunFinalsCron(Date.parse('2026-12-10T10:00:00+08:00'))).toBe(true);

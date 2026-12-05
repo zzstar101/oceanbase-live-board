@@ -11,8 +11,8 @@ import type {
   FinalsRow,
 } from '../shared/types.ts';
 
-/** 2026-12-08 00:00 +08:00（覆盖黑客松与学习人工判分阶段）前每分钟检查；之后降频至每 15 分钟。 */
-export const FINALS_HISTORY_HIGH_FREQ_END_AT = Date.parse('2026-12-08T00:00:00+08:00');
+/** 2026-12-10 00:00 +08:00 前（覆盖至 12-08 全天持续出分与 12-09 缓冲日）每分钟检查；之后降频至每 15 分钟。 */
+export const FINALS_HISTORY_HIGH_FREQ_END_AT = Date.parse('2026-12-10T00:00:00+08:00');
 /** 2026-12-25 00:00 +08:00 起决赛与答辩均已收尾，Cron 直接跳过不再请求上游或唤醒 DO。 */
 export const FINALS_HISTORY_STOP_AT = Date.parse('2026-12-25T00:00:00+08:00');
 

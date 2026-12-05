@@ -234,10 +234,10 @@ export function FinalPage() {
       return { pill: '等待黑客松公布', tone: 'amber' as const, label: '距黑客松赛题公布', countdown: fmtCountdown(FINALS_HACKATHON_RELEASE_AT - now) };
     }
     if (now < FINALS_HACKATHON_END_AT) {
-      return { pill: '黑客松进行中', tone: 'green' as const, label: '距黑客松提测截止（24:00）', countdown: fmtCountdown(FINALS_HACKATHON_END_AT - now) };
+      return { pill: '黑客松进行中', tone: 'green' as const, label: '距黑客松提测截止（12-06 01:00）', countdown: fmtCountdown(FINALS_HACKATHON_END_AT - now) };
     }
     if (now < FINALS_LEARNING_REVIEW_END_AT) {
-      return { pill: '黑客松已截稿 · 学习判分中', tone: 'brand' as const, label: '距学习部分人工判分结束', countdown: fmtCountdown(FINALS_LEARNING_REVIEW_END_AT - now) };
+      return { pill: '黑客松已截稿 · 评测与判分中', tone: 'brand' as const, label: '距学习部分人工判分结束', countdown: fmtCountdown(FINALS_LEARNING_REVIEW_END_AT - now) };
     }
     return { pill: '决赛黑客松 / 答辩阶段', tone: 'brand' as const, label: '赛程状态', countdown: '12 月中旬线下黑客松与现场答辩' };
   }, [now]);
@@ -274,7 +274,7 @@ export function FinalPage() {
             <span className="text-slate-500 dark:text-slate-400">实时榜满分 120 分 · 全国奖项 20 队 · 答辩规则待公布</span>
           </div>
           <p className="mt-2 text-xs leading-relaxed text-slate-500 sm:text-sm dark:text-slate-400">
-            黑客松题目「基于 seekdb 的图文混合检索与性能优化」已开赛（12-05 08:00 ~ 24:00，每队限 5 次），性能与 Prompt 子榜分别按名次折算：<span className="num">max(40 − 0.5 × (r − 1), 0)</span>。
+            黑客松题目「基于 seekdb 的图文混合检索与性能优化」已开赛（12-05 08:00 ~ 12-06 01:00，每队限 5 次），性能与 Prompt 子榜分别按名次折算：<span className="num">max(40 − 0.5 × (r − 1), 0)</span>。
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -313,7 +313,7 @@ export function FinalPage() {
         </div>
         <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/40">
           <div className="font-medium text-slate-800 dark:text-slate-100">2. 黑客松部分（600085）</div>
-          <div className="mt-0.5 text-slate-500 dark:text-slate-400">12-05 08:00 ~ 24:00 · 限 5 次提交；8 项 mysqltest 准入，性能 = 静态 + 更新 QPS，与 agent/conversation.json 同提交评测</div>
+          <div className="mt-0.5 text-slate-500 dark:text-slate-400">12-05 08:00 ~ 12-06 01:00 · 限 5 次提交；8 项 mysqltest 准入，性能 = 静态 + 更新 QPS，与 agent/conversation.json 同提交评测</div>
         </div>
         <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/40">
           <div className="font-medium text-slate-800 dark:text-slate-100">3. 线下答辩与奖项</div>
@@ -491,7 +491,7 @@ export function FinalPage() {
                         teams.length === 0 ? (
                           <div className="py-16">
                             <Empty>
-                              官方决赛实时榜已开放，当前暂无已评出成绩（黑客松 12-05 08:00 ~ 24:00 进行中，学习部分 12-05 ~ 12-06 人工判分）；页面每 15 秒自动刷新。
+                              官方决赛实时榜已开放，当前暂无已评出成绩（黑客松 12-05 08:00 ~ 12-06 01:00 进行中，学习部分 12-05 ~ 12-06 人工判分）；页面每 15 秒自动刷新。
                             </Empty>
                           </div>
                         ) : (
