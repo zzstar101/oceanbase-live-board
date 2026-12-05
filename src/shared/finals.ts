@@ -78,9 +78,6 @@ export interface FinalsTeamRow {
   totalScore: number;
   learningScore: number;
   hackathonScore: number;
-  recalcRank: number;
-  recalcHackathonScore: number;
-  recalcTotalScore: number;
   performanceRaw: string | null;
   performanceScore: number | null;
   performanceRank: number | null;
@@ -215,21 +212,17 @@ function computeDecimalRanks(
   return out;
 }
 
-/** 构造前端/导出/MCP 共用的决赛队伍行，计算子题并列排名、参考排名分与去重重算总分，并按 groupId 补齐元数据。 */
+/** 构造前端/导出/MCP 共用的决赛队伍行，计算子题并列排名与参考排名分，并按 groupId 补齐元数据。 */
 export function buildFinalsTeams(
   rows: FinalsRow[],
   meta?: Map<number, FinalsTeamMeta> | null,
 ): FinalsTeamRow[] {
   const perfRanks = computeDecimalRanks(rows, (r) => r.performanceRaw);
   const promptRanks = computeDecimalRanks(rows, (r) => r.promptRaw);
-  const base = rows.map((r) => {
+  return rows.map((r) => {
     const m = meta?.get(r.groupId);
     const performanceRank = perfRanks.get(r.groupId) ?? null;
     const promptRank = promptRanks.get(r.groupId) ?? null;
-    const performancePointsEst = finalsRankPoints(performanceRank);
-    const promptPointsEst = finalsRankPoints(promptRank);
-    const recalcHackathonScore = Math.round(((performancePointsEst ?? 0) + (promptPointsEst ?? 0)) * 100) / 100;
-    const recalcTotalScore = Math.round((r.learningScore + recalcHackathonScore) * 100) / 100;
     return {
       key: finalsTeamKey(r.groupId),
       groupId: r.groupId,
@@ -242,17 +235,14 @@ export function buildFinalsTeams(
       totalScore: r.totalScore,
       learningScore: r.learningScore,
       hackathonScore: r.hackathonScore,
-      recalcRank: r.rank,
-      recalcHackathonScore,
-      recalcTotalScore,
       performanceRaw: r.performanceRaw,
       performanceScore: r.performanceScore,
       performanceRank,
-      performancePointsEst,
+      performancePointsEst: finalsRankPoints(performanceRank),
       promptRaw: r.promptRaw,
       promptScore: r.promptScore,
       promptRank,
-      promptPointsEst,
+      promptPointsEst: finalsRankPoints(promptRank),
       qualPath: m?.qualPath ?? 'unknown',
       preliminaryRank: m?.preliminaryRank ?? null,
       preliminaryScore: m?.preliminaryScore ?? null,
@@ -260,18 +250,6 @@ export function buildFinalsTeams(
       playoffTotalScore: m?.playoffTotalScore ?? null,
     };
   });
-  const recalcRanks = new Map<number, number>();
-  const recalcOrdered = base
-    .slice()
-    .sort((a, b) => b.recalcTotalScore - a.recalcTotalScore || a.rank - b.rank || a.groupId - b.groupId);
-  let curRecalcRank = 0;
-  recalcOrdered.forEach((t, idx) => {
-    if (idx === 0 || Math.abs(recalcOrdered[idx - 1]!.recalcTotalScore - t.recalcTotalScore) > EPS) {
-      curRecalcRank = idx + 1;
-    }
-    recalcRanks.set(t.groupId, curRecalcRank);
-  });
-  return base.map((t) => ({ ...t, recalcRank: recalcRanks.get(t.groupId) ?? t.rank }));
 }
 
 /** 按指定子榜视图排序与过滤（性能/Prompt 仅保留已有该项成绩的队伍，并用十进制高精度降序）。 */
@@ -280,18 +258,6 @@ export function finalsTabTeams(teams: FinalsTeamRow[], tab: FinalsBoardKey): Fin
     return teams
       .slice()
       .sort((a, b) => a.rank - b.rank || b.totalScore - a.totalScore || a.name.localeCompare(b.name, 'zh-CN'));
-  }
-  if (tab === 'recalc') {
-    return teams
-      .slice()
-      .sort(
-        (a, b) =>
-          a.recalcRank - b.recalcRank ||
-          b.recalcTotalScore - a.recalcTotalScore ||
-          b.recalcHackathonScore - a.recalcHackathonScore ||
-          a.rank - b.rank ||
-          a.name.localeCompare(b.name, 'zh-CN'),
-      );
   }
   const pick = tab === 'performance' ? (t: FinalsTeamRow) => t.performanceRaw : (t: FinalsTeamRow) => t.promptRaw;
   return teams
@@ -303,14 +269,12 @@ export function finalsTabTeams(teams: FinalsTeamRow[], tab: FinalsBoardKey): Fin
 
 export function finalsTabRank(t: FinalsTeamRow, tab: FinalsBoardKey): number | null {
   if (tab === 'total') return t.rank;
-  if (tab === 'recalc') return t.recalcRank;
   if (tab === 'performance') return t.performanceRank;
   return t.promptRank;
 }
 
 export function finalsTabScore(t: FinalsTeamRow, tab: FinalsBoardKey): number | null {
   if (tab === 'total') return t.totalScore;
-  if (tab === 'recalc') return t.recalcTotalScore;
   if (tab === 'performance') return t.performanceScore;
   return t.promptScore;
 }

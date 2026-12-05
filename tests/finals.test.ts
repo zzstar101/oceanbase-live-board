@@ -11,8 +11,6 @@ import {
   compareDecimalDesc,
   diffFinalsTeams,
   finalsRankPoints,
-  finalsTabRank,
-  finalsTabScore,
   finalsTabTeams,
 } from '../src/shared/finals.ts';
 import { filterPreliminaryBoards, filterPreliminaryQuestions } from '../src/shared/preliminary.ts';
@@ -240,32 +238,6 @@ describe('finals normalization, decimal sort, enrichment, and diff', () => {
     expect(t51.qualPath).toBe('playoff');
     expect(t51.playoffRank).toBe(1);
 
-    // Group 1: learning 40, perf rank 3 (39), prompt rank 1 (40) => recalcHack=79, recalcTotal=119
-    // Group 2: learning 38, perf rank 1 (40), prompt rank 1 (40) => recalcHack=80, recalcTotal=118
-    // Group 51: learning 36, perf rank 1 (40), prompt rank 4 (38.5) => recalcHack=78.5, recalcTotal=114.5
-    // Group 3: learning 30, perf null (0), prompt rank 3 (39) => recalcHack=39, recalcTotal=69
-    const recalcSorted = finalsTabTeams(teams, 'recalc');
-    expect(recalcSorted.map((t) => [t.groupId, t.recalcRank, t.recalcHackathonScore, t.recalcTotalScore])).toEqual([
-      [1, 1, 79, 119],
-      [2, 2, 80, 118],
-      [51, 3, 78.5, 114.5],
-      [3, 4, 39, 69],
-    ]);
-    expect(finalsTabRank(recalcSorted[0]!, 'recalc')).toBe(1);
-    expect(finalsTabScore(recalcSorted[0]!, 'recalc')).toBe(119);
-
-    // Explicit 1,1,3 tie verification on recalcRank
-    const tiedTeams = buildFinalsTeams([
-      { ...rows[0]!, rank: 2, groupId: 11, groupName: 'T1', learningScore: 10, performanceRaw: '100', promptRaw: null },
-      { ...rows[0]!, rank: 1, groupId: 12, groupName: 'T2', learningScore: 10, performanceRaw: '100', promptRaw: null },
-      { ...rows[0]!, rank: 3, groupId: 13, groupName: 'T3', learningScore: 5, performanceRaw: '90', promptRaw: null },
-    ]);
-    expect(finalsTabTeams(tiedTeams, 'recalc').map((t) => [t.groupId, t.recalcRank, t.recalcTotalScore])).toEqual([
-      [12, 1, 50],
-      [11, 1, 50],
-      [13, 3, 44],
-    ]);
-
     const updated = teams.map((t) => (t.groupId === 1 ? { ...t, totalScore: 112, learningScore: 40, hackathonScore: 72 } : t));
     const diff = diffFinalsTeams(teams, updated, 123456);
     expect(diff).toHaveLength(1);
@@ -402,13 +374,6 @@ describe('Hono /api/finals and /api/finals/export.csv', () => {
     expect(csvText).toContain('亚军队');
     expect(csvText).not.toContain('冠军队');
     expect(csvText).toContain('8888.123');
-
-    const recalcCsvRes = await app.request('/api/finals/export.csv?sort=recalc');
-    expect(recalcCsvRes.status).toBe(200);
-    const recalcCsvText = await recalcCsvRes.text();
-    expect(recalcCsvText).toContain('recalcRank,recalcHackathonScore,recalcTotalScore');
-    expect(recalcCsvText).toContain('冠军队');
-    expect(recalcCsvText).toContain('亚军队');
   });
 
   test('getFinalsLeaderboard uses cache for force=false and bypasses cache for force=true', async () => {

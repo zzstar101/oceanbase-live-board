@@ -58,12 +58,7 @@ const MAX_BOARDS = 18; // initial total + 11 tracks + 3 playoff boards + 3 final
 const PLAYOFF_KEYS: PlayoffBoardKey[] = ['combined', 'performance', 'prompt'];
 const PLAYOFF_TITLES = { combined: '加赛综合榜', performance: '加赛性能榜', prompt: '加赛 Prompt 榜' };
 const FINALS_KEYS: FinalsBoardKey[] = ['total', 'performance', 'prompt'];
-const FINALS_TITLES: Record<FinalsBoardKey, string> = {
-  total: '决赛综合榜',
-  recalc: '决赛重算综合榜',
-  performance: '决赛性能榜',
-  prompt: '决赛 Agent Prompt 榜',
-};
+const FINALS_TITLES: Record<FinalsBoardKey, string> = { total: '决赛综合榜', performance: '决赛性能榜', prompt: '决赛 Agent Prompt 榜' };
 const boardIdSchema = z
   .string()
   .max(40)

@@ -48,7 +48,6 @@ const REFRESH_MS = 15_000;
 const VISIBILITY_REFRESH_MIN_AGE_MS = 10_000;
 const SORTS: { key: FinalsBoardKey; label: string }[] = [
   { key: 'total', label: '综合榜' },
-  { key: 'recalc', label: '重算综合榜' },
   { key: 'performance', label: '性能榜' },
   { key: 'prompt', label: 'Agent Prompt 榜' },
 ];
@@ -194,14 +193,7 @@ export function FinalPage() {
   const baseBoard: Board = useMemo(
     () => ({
       id: `finals-${sort}`,
-      title:
-        sort === 'total'
-          ? '决赛综合榜'
-          : sort === 'recalc'
-            ? '决赛重算综合榜'
-            : sort === 'performance'
-              ? '决赛性能榜'
-              : '决赛 Agent Prompt 榜',
+      title: sort === 'total' ? '决赛综合榜' : sort === 'performance' ? '决赛性能榜' : '决赛 Agent Prompt 榜',
       kind: 'total',
       questionId: null,
       rows: distRows,
@@ -230,9 +222,6 @@ export function FinalPage() {
   const selectedTeam = search.team ? teams.find((t) => t.key === search.team) ?? null : null;
   const top = teams.slice().sort((a, b) => a.rank - b.rank)[0] ?? null;
   const top20 = teams.slice().sort((a, b) => a.rank - b.rank)[FINALS_CUTOFF_RANK - 1] ?? null;
-  const recalcOrdered = useMemo(() => finalsTabTeams(teams, 'recalc'), [teams]);
-  const recalcTop = recalcOrdered[0] ?? null;
-  const recalcTop20 = recalcOrdered[FINALS_CUTOFF_RANK - 1] ?? null;
 
   const stage = useMemo(() => {
     if (now < FINALS_LEARNING_START_AT) {
@@ -410,30 +399,14 @@ export function FinalPage() {
                     tone="brand"
                   />
                   <Stat
-                    label={sort === 'recalc' ? '重算榜首' : '综合榜首'}
-                    value={sort === 'recalc' ? (recalcTop?.name ?? '—') : (top?.name ?? '—')}
-                    sub={
-                      sort === 'recalc'
-                        ? recalcTop
-                          ? `重算 ${fmtScore(recalcTop.recalcTotalScore, 2)}（性能 ${fmtScore(recalcTop.performancePointsEst ?? 0, 1)} + Prompt ${fmtScore(recalcTop.promptPointsEst ?? 0, 1)}${recalcTop.learningScore > 0 ? ` + 学习 ${fmtScore(recalcTop.learningScore, 2)}` : ''}）`
-                          : '暂无成绩'
-                        : top
-                          ? `总分 ${fmtScore(top.totalScore, 2)}（学习 ${fmtScore(top.learningScore, 2)} + 黑客松 ${fmtScore(top.hackathonScore, 2)}）`
-                          : '暂无成绩'
-                    }
+                    label="综合榜首"
+                    value={top?.name ?? '—'}
+                    sub={top ? `总分 ${fmtScore(top.totalScore, 2)}（学习 ${fmtScore(top.learningScore, 2)} + 黑客松 ${fmtScore(top.hackathonScore, 2)}）` : '暂无成绩'}
                   />
                   <Stat
-                    label={sort === 'recalc' ? `重算前 ${FINALS_CUTOFF_RANK} 名线` : `前 ${FINALS_CUTOFF_RANK} 名线`}
-                    value={fmtScore((sort === 'recalc' ? recalcTop20?.recalcTotalScore : top20?.totalScore) ?? null, 2)}
-                    sub={
-                      sort === 'recalc'
-                        ? recalcTop20
-                          ? `第 ${FINALS_CUTOFF_RANK} 名：${recalcTop20.name} · 官方线 ${fmtScore(top20?.totalScore ?? null, 2)}`
-                          : `当前上榜 ${teams.length} 队，不足 ${FINALS_CUTOFF_RANK} 队`
-                        : top20
-                          ? `第 ${FINALS_CUTOFF_RANK} 名：${top20.name}`
-                          : `当前上榜 ${teams.length} 队，不足 ${FINALS_CUTOFF_RANK} 队`
-                    }
+                    label={`前 ${FINALS_CUTOFF_RANK} 名线`}
+                    value={fmtScore(top20?.totalScore ?? null, 2)}
+                    sub={top20 ? `第 ${FINALS_CUTOFF_RANK} 名：${top20.name}` : `当前上榜 ${teams.length} 队，不足 ${FINALS_CUTOFF_RANK} 队`}
                   />
                   <Stat
                     label="数据更新"
@@ -522,21 +495,14 @@ export function FinalPage() {
                             </Empty>
                           </div>
                         ) : (
-                          <>
-                            {sort === 'recalc' && (
-                              <div className="mx-3 mt-3 rounded-lg border border-amber-200/80 bg-amber-50/70 px-3.5 py-2 text-xs leading-relaxed text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                                官方暂将同队多次历史提交计入排名池，待官方修复前本榜按每队仅计一次最优成绩（学习分 + 性能与 Prompt 子榜参考排名分）重算，供提前评估真实排名与前 {FINALS_CUTOFF_RANK} 名线。
-                              </div>
-                            )}
-                            <FinalsTable
-                              rows={shownRows}
-                              sort={sort}
-                              province={search.province || ''}
-                              query={search.q || ''}
-                              changes={changeMap}
-                              onOpen={openTeam}
-                            />
-                          </>
+                          <FinalsTable
+                            rows={shownRows}
+                            sort={sort}
+                            province={search.province || ''}
+                            query={search.q || ''}
+                            changes={changeMap}
+                            onOpen={openTeam}
+                          />
                         )
                       )}
                       {tab === 'dist' && (
@@ -544,7 +510,7 @@ export function FinalPage() {
                           board={baseBoard}
                           rows={distProvinceRows}
                           province={search.province || ''}
-                          digits={sort === 'total' || sort === 'recalc' ? 2 : 4}
+                          digits={sort === 'total' ? 2 : 4}
                           tiers={[1, 3, 10, FINALS_CUTOFF_RANK, 50]}
                           nextTiers={[50, FINALS_CUTOFF_RANK, 10, 3, 1]}
                           onOpen={openTeam}
