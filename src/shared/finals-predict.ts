@@ -1,9 +1,14 @@
-// 决赛前 20 名实时晋级概率预测：基于已出分队伍学习分分布（高斯 KDE）与精确泊松二项分布动态规划（Poisson-Binomial DP）。
+// 决赛前 20 名实时晋级概率预测：基于已出分队伍学习分分布（自适应边界反射高斯 KDE）与精确泊松二项分布动态规划（Poisson-Binomial DP）。
 import { FINALS_CUTOFF_RANK, type FinalsTeamRow } from './finals.ts';
 
 const EPS = 1e-9;
 export const MIN_GRADED_TEAMS = 5;
-const KDE_BANDWIDTH = 2.5;
+const KDE_BW_MIN = 1.2;
+const KDE_BW_MAX = 2.5;
+const KDE_BW_SCALE = 4.7;
+const KDE_LOCAL_LAMBDA_MIN = 0.45;
+const KDE_LOCAL_LAMBDA_MAX = 1.6;
+const KDE_LOCAL_BW_MIN = 0.8;
 
 interface DiscreteDist {
   support: { s: number; p: number }[];
@@ -80,18 +85,66 @@ function distQuantile(dist: DiscreteDist, q: number): number {
   return 100;
 }
 
-function buildKdeDist(raws: number[], shift = 0, bw = KDE_BANDWIDTH): DiscreteDist {
+function baseBandwidth(n: number): number {
+  if (n <= 1) return KDE_BW_MAX;
+  return Math.max(KDE_BW_MIN, Math.min(KDE_BW_MAX, KDE_BW_SCALE * Math.pow(n, -1 / 3)));
+}
+
+/** 围绕 [0, 100] 分数边界做对称反射的高斯核（消除边界质量外漏）。 */
+function reflectedGaussian(x: number, center: number, bw: number): number {
+  const z0 = (x - center) / bw;
+  const zL = (x + 1 + center) / bw;
+  const zR = (x - 201 + center) / bw;
+  return Math.exp(-0.5 * z0 * z0) + Math.exp(-0.5 * zL * zL) + Math.exp(-0.5 * zR * zR);
+}
+
+/** Abramson 两阶段自适应带宽边界反射 KDE（在 [0, 100] 上逐样本单位归一化）。 */
+function buildKdeDist(raws: number[], shift = 0): DiscreteDist {
+  const n = raws.length;
   const weights = new Float64Array(101);
   let sum = 0;
-  for (let s = 0; s <= 100; s++) {
-    let w = 0;
-    for (let i = 0; i < raws.length; i++) {
-      const center = Math.max(0, Math.min(100, raws[i]! + shift));
-      const z = (s - center) / bw;
-      w += Math.exp(-0.5 * z * z);
+
+  if (n > 0) {
+    const h0 = baseBandwidth(n);
+    const centers = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      centers[i] = Math.max(0, Math.min(100, raws[i]! + shift));
     }
-    weights[s] = w;
-    sum += w;
+
+    const pilot = new Float64Array(n);
+    let logSum = 0;
+    for (let i = 0; i < n; i++) {
+      const x = centers[i]!;
+      let d = 0;
+      for (let j = 0; j < n; j++) {
+        d += reflectedGaussian(x, centers[j]!, h0);
+      }
+      const p = Math.max(1e-12, d / n);
+      pilot[i] = p;
+      logSum += Math.log(p);
+    }
+    const geoMean = Math.exp(logSum / n);
+
+    const tmp = new Float64Array(101);
+    for (let i = 0; i < n; i++) {
+      const c = centers[i]!;
+      const lam = Math.max(KDE_LOCAL_LAMBDA_MIN, Math.min(KDE_LOCAL_LAMBDA_MAX, Math.pow(pilot[i]! / geoMean, -0.5)));
+      const hi = Math.max(KDE_LOCAL_BW_MIN, h0 * lam);
+      let ksum = 0;
+      for (let s = 0; s <= 100; s++) {
+        const v = reflectedGaussian(s, c, hi);
+        tmp[s] = v;
+        ksum += v;
+      }
+      for (let s = 0; s <= 100; s++) {
+        const normalized = tmp[s]! / ksum;
+        weights[s] = weights[s]! + normalized;
+        sum += normalized;
+      }
+    }
+  } else {
+    weights.fill(1);
+    sum = 101;
   }
 
   const support: { s: number; p: number }[] = [];
@@ -114,7 +167,7 @@ function buildKdeDist(raws: number[], shift = 0, bw = KDE_BANDWIDTH): DiscreteDi
   let acc = 0;
   for (let s = 100; s >= 0; s--) {
     acc += probs[s]!;
-    tailGe[s] = acc;
+    tailGe[s] = Math.min(1, acc);
   }
   tailGe[0] = 1;
   tailGe[101] = 0;
@@ -371,6 +424,7 @@ function evalFixedScore(
   if (allowS >= 0 || needFullRankDist) {
     dpS = poissonBinomialDP(pS, needFullRankDist ? undefined : allowS);
     for (let k = 0; k <= Math.min(allowS, dpS.length - 1); k++) probTopK += dpS[k]!;
+    probTopK = Math.max(0, Math.min(1, probTopK));
   } else {
     dpS = [];
   }
@@ -379,6 +433,7 @@ function evalFixedScore(
   if (needStrict && allowG >= 0) {
     const dpG = poissonBinomialDP(pG, allowG);
     for (let k = 0; k <= Math.min(allowG, dpG.length - 1); k++) probStrictTopK += dpG[k]!;
+    probStrictTopK = Math.max(0, Math.min(1, probStrictTopK));
   }
 
   return { probTopK, probStrictTopK, expectedRank, dpS, fixedAbove, fixedTied };
@@ -505,7 +560,12 @@ export function predictFinalsTeam(
         }
       }
     }
-    return { probTopK, probStrictTopK, expectedRank, rankMap };
+    return {
+      probTopK: Math.max(0, Math.min(1, probTopK)),
+      probStrictTopK: Math.max(0, Math.min(1, probStrictTopK)),
+      expectedRank,
+      rankMap,
+    };
   };
 
   const r0 = evalUngraded(dist, true);

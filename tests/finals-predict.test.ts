@@ -292,4 +292,68 @@ describe('finals Top-K promotion probability prediction', () => {
     expect(insuffHtml).toContain('二维分布图');
     expect(insuffHtml).not.toContain('NaN');
   });
+
+  test('reduces left-tail leakage on floor-clamped samples and handles zero-variance boundaries', () => {
+    // 60 graded teams mirroring a 78-100 floor-wall distribution: 56/60 (93.3%) >= 80, none < 78
+    const floorWallRaws = [
+      78,
+      79, 79, 79,
+      ...Array.from({ length: 8 }, () => 80),
+      ...Array.from({ length: 10 }, () => 81),
+      ...Array.from({ length: 6 }, () => 82),
+      ...Array.from({ length: 32 }, (_, i) => 83 + Math.floor((i * 17) / 31)),
+    ];
+    expect(floorWallRaws).toHaveLength(60);
+
+    const specs = [
+      ...floorWallRaws.map((rawLearn, i) => ({
+        gid: i + 1,
+        // Keep target (i=59, hack=46.5, raw=91 -> 82.9) safely in contention while ~10 graded teams exceed 82.9
+        hack: i === 59 ? 46.5 : i < 10 ? 55 : 25 + (i % 15),
+        rawLearn: i === 59 ? 91 : rawLearn,
+      })),
+      ...Array.from({ length: 10 }, (_, i) => ({
+        gid: 200 + i,
+        hack: i === 0 ? 51.0 : 48 + i * 0.5, // gid 200 needs raw >= 80 to beat 82.9
+        rawLearn: 0,
+      })),
+    ];
+    const teams = buildFinalsTeams(makeRows(specs));
+    const model = buildFinalsPredictionModel(teams, 20);
+    expect(model.status).toBe('ready');
+    expect(model.rawP10!).toBeGreaterThanOrEqual(80);
+    expect(model.rawP10!).toBeLessThanOrEqual(model.rawMedian!);
+    expect(model.rawMedian!).toBeLessThanOrEqual(model.rawP90!);
+
+    const target = teams.find((t) => t.groupId === 60)!;
+    const pred = predictFinalsTeam(model, target)!;
+    expect(Number.isFinite(pred.probTopK)).toBe(true);
+    expect(pred.probLow).toBeLessThanOrEqual(pred.probTopK + 1e-12);
+    expect(pred.probTopK).toBeLessThanOrEqual(pred.probHigh + 1e-12);
+    const contender80 = pred.contenders.find((c) => c.groupId === 200)!;
+    expect(contender80.pBeat).toBeGreaterThanOrEqual(0.89);
+
+    // Zero-variance edge cases near exam boundaries (1, 85, 100) and manual 0 score
+    for (const constRaw of [1, 85, 100]) {
+      const zSpecs = [
+        ...Array.from({ length: 12 }, (_, i) => ({ gid: i + 1, hack: 60 - i, rawLearn: constRaw })),
+        ...Array.from({ length: 12 }, (_, i) => ({ gid: 50 + i, hack: 58 - i, rawLearn: 0 })),
+      ];
+      const zTeams = buildFinalsTeams(makeRows(zSpecs));
+      const zModel = buildFinalsPredictionModel(zTeams, 20);
+      expect(zModel.status).toBe('ready');
+      expect(zModel.stdRaw).toBe(0);
+      expect(zModel.cutoffP10!).toBeLessThanOrEqual(zModel.cutoffMedian!);
+      expect(zModel.cutoffMedian!).toBeLessThanOrEqual(zModel.cutoffP90!);
+
+      for (const idx of [0, 12]) {
+        const zp = predictFinalsTeam(zModel, zTeams[idx]!)!;
+        expect(Number.isFinite(zp.probTopK)).toBe(true);
+        expect(zp.probTopK).toBeGreaterThanOrEqual(0);
+        expect(zp.probTopK).toBeLessThanOrEqual(1);
+        expect(zp.probLow).toBeLessThanOrEqual(zp.probTopK + 1e-12);
+        expect(zp.probTopK).toBeLessThanOrEqual(zp.probHigh + 1e-12);
+      }
+    }
+  });
 });
