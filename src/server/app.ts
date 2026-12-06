@@ -139,10 +139,10 @@ export function createApi<E extends Env = Env>(opts: ApiOptions<E>) {
     });
   });
 
-  // 决赛导出 CSV：?sort=total|performance|prompt&province=...
+  // 决赛导出 CSV：?sort=total|learning|performance|prompt&province=...
   api.get('/finals/export.csv', async (c) => {
     const raw = c.req.query('sort') || c.req.query('board') || 'total';
-    if (!isFinalsBoardKey(raw)) return c.json({ error: 'sort must be "total", "performance" or "prompt"' }, 400);
+    if (!isFinalsBoardKey(raw)) return c.json({ error: 'sort must be "total", "learning", "performance" or "prompt"' }, 400);
     const sort: FinalsBoardKey = raw;
     const force = isForce(c);
     const [lb, initial, playoffCombined] = await Promise.all([
@@ -157,6 +157,7 @@ export function createApi<E extends Env = Env>(opts: ApiOptions<E>) {
     const rows = finalsTabTeams(filterByProvince(teams, province), sort);
     const titles: Record<FinalsBoardKey, string> = {
       total: '决赛综合榜',
+      learning: '决赛学习榜',
       performance: '决赛性能榜',
       prompt: '决赛 Agent Prompt 榜',
     };

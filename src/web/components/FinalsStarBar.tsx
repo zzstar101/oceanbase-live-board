@@ -51,6 +51,7 @@ export function FinalsStarBar({
               </span>
               <span>
                 <span className="text-slate-500">学习 </span>
+                {t.learningRank != null && <b className="num mr-1">#{t.learningRank}</b>}
                 <b className="num">{fmtScore(t.learningScore, 2)}</b>
               </span>
               <span>

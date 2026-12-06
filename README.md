@@ -69,7 +69,7 @@
 
 初赛赛题与加赛 `q600081` 支持 ETA，加赛性能/Prompt 两个子题共用该赛题的模型；总榜不提供 ETA，决赛公开榜也不提供 ETA。暂无样本时显示“暂无出分样本”，样本齐备后返回预测。查询附带抓取时间与 `stale` 状态，时效阈值为 120 秒。
 
-也可查询 `finals-total`、`finals-performance`、`finals-prompt` 获取决赛各榜与队员跨阶段战绩（未开榜时返回 `status: "not_published"`）。
+也可查询 `finals-total`、`finals-learning`、`finals-performance`、`finals-prompt` 获取决赛各榜与队员跨阶段战绩（未开榜时返回 `status: "not_published"`）。
 
 在线接入页：**[MCP 接入](https://zzstar101.github.io/oceanbase-live-board/mcp)**；Claude Code / Codex / Cursor 的配置、示例问题与数据说明也可在 [仓库文档](docs/mcp.md) 查看。远程 MCP 服务地址为 `https://board.nerv-base.com/api/mcp`，本地默认为 `http://127.0.0.1:8791/api/mcp`。Pages 是公开首页与文档入口，客户端通过远程 MCP 服务查询数据。
 

@@ -87,7 +87,11 @@ export function FinalTeamDialog({ team, onClose }: { team: FinalsTeamRow | null;
               <Box
                 label="学习得分"
                 value={fmtScore(team.learningScore, 2)}
-                sub={`满分 40 · 约合原始 ${finalsLearningRawEstimate(team.learningScore)}/100`}
+                sub={
+                  team.learningRank != null
+                    ? `第 ${team.learningRank} 名 · 约合原始 ${finalsLearningRawEstimate(team.learningScore)}/100`
+                    : '满分 40 · 暂未出分'
+                }
               />
               <Box label="黑客松得分" value={fmtScore(team.hackathonScore, 2)} sub="满分 80（性能 40 + Prompt 40）" />
             </div>

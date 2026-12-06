@@ -254,7 +254,7 @@ export interface PlayoffInfo {
 
 // ---------------------------------------------------------------- 决赛（finals）
 
-export type FinalsBoardKey = 'total' | 'performance' | 'prompt';
+export type FinalsBoardKey = 'total' | 'learning' | 'performance' | 'prompt';
 
 /** 官方决赛榜公开接口单行（/testplatform/finals/publicLeaderboard） */
 export interface FinalsRow {

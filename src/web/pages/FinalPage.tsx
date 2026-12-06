@@ -48,9 +48,16 @@ const REFRESH_MS = 15_000;
 const VISIBILITY_REFRESH_MIN_AGE_MS = 10_000;
 const SORTS: { key: FinalsBoardKey; label: string }[] = [
   { key: 'total', label: '综合榜' },
+  { key: 'learning', label: '学习榜' },
   { key: 'performance', label: '性能榜' },
   { key: 'prompt', label: 'Agent Prompt 榜' },
 ];
+const SORT_TITLES: Record<FinalsBoardKey, string> = {
+  total: '决赛综合榜',
+  learning: '决赛学习榜',
+  performance: '决赛性能榜',
+  prompt: '决赛 Agent Prompt 榜',
+};
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function fmtCountdown(ms: number) {
@@ -193,7 +200,7 @@ export function FinalPage() {
   const baseBoard: Board = useMemo(
     () => ({
       id: `finals-${sort}`,
-      title: sort === 'total' ? '决赛综合榜' : sort === 'performance' ? '决赛性能榜' : '决赛 Agent Prompt 榜',
+      title: SORT_TITLES[sort],
       kind: 'total',
       questionId: null,
       rows: distRows,
@@ -371,7 +378,7 @@ export function FinalPage() {
                     </div>
                     <h2 className="text-lg font-semibold">等待官方决赛榜单开放</h2>
                     <p className="mx-auto max-w-xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-                      当前官方接口（<code className="text-xs">finals/publicLeaderboard</code>）返回 <code className="text-xs">published: false</code>。页面每 15 秒自动检查一次开榜状态，开榜后将自动切换为决赛综合榜、性能榜与 Agent Prompt 榜。
+                      当前官方接口（<code className="text-xs">finals/publicLeaderboard</code>）返回 <code className="text-xs">published: false</code>。页面每 15 秒自动检查一次开榜状态，开榜后将自动切换为决赛综合榜、学习榜、性能榜与 Agent Prompt 榜。
                     </p>
                     <div className="flex flex-wrap justify-center gap-2 pt-1">
                       <Link to="/playoff" search={{}} className="btn">
@@ -395,7 +402,7 @@ export function FinalPage() {
                   <Stat
                     label="上榜队伍"
                     value={teams.length}
-                    sub={`性能 ${teams.filter((t) => t.performanceRaw != null).length} 队 · Prompt ${teams.filter((t) => t.promptRaw != null).length} 队`}
+                    sub={`学习 ${teams.filter((t) => t.learningRank != null).length} 队 · 性能 ${teams.filter((t) => t.performanceRaw != null).length} 队 · Prompt ${teams.filter((t) => t.promptRaw != null).length} 队`}
                     tone="brand"
                   />
                   <Stat
@@ -510,7 +517,7 @@ export function FinalPage() {
                           board={baseBoard}
                           rows={distProvinceRows}
                           province={search.province || ''}
-                          digits={sort === 'total' ? 2 : 4}
+                          digits={sort === 'total' || sort === 'learning' ? 2 : 4}
                           tiers={[1, 3, 10, FINALS_CUTOFF_RANK, 50]}
                           nextTiers={[50, FINALS_CUTOFF_RANK, 10, 3, 1]}
                           onOpen={openTeam}

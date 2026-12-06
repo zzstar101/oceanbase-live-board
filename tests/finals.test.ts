@@ -11,6 +11,8 @@ import {
   compareDecimalDesc,
   diffFinalsTeams,
   finalsRankPoints,
+  finalsTabRank,
+  finalsTabScore,
   finalsTabTeams,
 } from '../src/shared/finals.ts';
 import { filterPreliminaryBoards, filterPreliminaryQuestions } from '../src/shared/preliminary.ts';
@@ -238,6 +240,34 @@ describe('finals normalization, decimal sort, enrichment, and diff', () => {
     expect(t51.qualPath).toBe('playoff');
     expect(t51.playoffRank).toBe(1);
 
+    const learnSorted = finalsTabTeams(teams, 'learning');
+    expect(learnSorted.map((t) => [t.groupId, t.learningRank, t.learningScore, t.learningRawEst])).toEqual([
+      [1, 1, 40, 100],
+      [2, 2, 38, 95],
+      [51, 3, 36, 90],
+      [3, 4, 30, 75],
+    ]);
+    expect(finalsTabRank(learnSorted[0]!, 'learning')).toBe(1);
+    expect(finalsTabScore(learnSorted[0]!, 'learning')).toBe(40);
+
+    // Explicit 1,1,3 tie verification and 0-score exclusion on learning leaderboard
+    const learnTiedTeams = buildFinalsTeams([
+      { ...rows[0]!, rank: 2, groupId: 11, groupName: 'L1', learningScore: 38.4, totalScore: 50 },
+      { ...rows[0]!, rank: 1, groupId: 12, groupName: 'L2', learningScore: 38.4, totalScore: 90 },
+      { ...rows[0]!, rank: 3, groupId: 13, groupName: 'L3', learningScore: 36, totalScore: 40 },
+      { ...rows[0]!, rank: 4, groupId: 14, groupName: 'L0', learningScore: 0, totalScore: 20 },
+    ]);
+    expect(finalsTabTeams(learnTiedTeams, 'learning').map((t) => [t.groupId, t.learningRank, t.learningRawEst])).toEqual([
+      [12, 1, 96],
+      [11, 1, 96],
+      [13, 3, 90],
+    ]);
+    const ungraded = learnTiedTeams.find((t) => t.groupId === 14)!;
+    expect(ungraded.learningRank).toBeNull();
+    expect(ungraded.learningRawEst).toBeNull();
+    expect(finalsTabRank(ungraded, 'learning')).toBeNull();
+    expect(finalsTabScore(ungraded, 'learning')).toBeNull();
+
     const updated = teams.map((t) => (t.groupId === 1 ? { ...t, totalScore: 112, learningScore: 40, hackathonScore: 72 } : t));
     const diff = diffFinalsTeams(teams, updated, 123456);
     expect(diff).toHaveLength(1);
@@ -263,8 +293,10 @@ describe('finals normalization, decimal sort, enrichment, and diff', () => {
     const csv = finalsTeamsToCsv([team!]);
     expect(csv.startsWith('\ufeff')).toBe(true);
     const [head, body] = csv.slice(1).split('\r\n');
+    expect(head).toContain('learningScore,learningRank,learningRawEst');
     expect(head).toContain('performanceRaw');
     expect(body).toContain("'=SUM(1,2)");
+    expect(body).toContain(',38,1,95,');
     expect(body).toContain('5555.123456');
   });
 });
@@ -374,6 +406,66 @@ describe('Hono /api/finals and /api/finals/export.csv', () => {
     expect(csvText).toContain('亚军队');
     expect(csvText).not.toContain('冠军队');
     expect(csvText).toContain('8888.123');
+
+    const learnCsvRes = await app.request('/api/finals/export.csv?sort=learning');
+    expect(learnCsvRes.status).toBe(200);
+    const learnCsvLines = (await learnCsvRes.text()).trim().split('\r\n');
+    expect(learnCsvLines).toHaveLength(3);
+    expect(learnCsvLines[0]).toContain('learningRank,learningRawEst');
+    expect(learnCsvLines[1]).toContain('冠军队');
+    expect(learnCsvLines[1]).toContain(',39,1,97.5,');
+    expect(learnCsvLines[2]).toContain('亚军队');
+    expect(learnCsvLines[2]).toContain(',35,2,87.5,');
+  });
+
+  test('/api/finals/export.csv?sort=learning filters out 0-score teams and respects province filter', async () => {
+    const app = createApi({ runtime: 'bun', pushIntervalMs: null });
+    setFetch(async (input) => {
+      const url = new URL(String(input instanceof Request ? input.url : input));
+      const ok = (data: unknown) => Response.json({ code: 200, data });
+      if (url.pathname.endsWith('finals/publicLeaderboard')) {
+        return ok({
+          campId: 21,
+          published: true,
+          rows: [
+            { rank: 1, groupId: 1, groupName: '高分A', schoolNames: ['浙江大学'], totalScore: 100, learningScore: 39.2, hackathonScore: 60.8, performanceRaw: '80', promptRaw: '90' },
+            { rank: 2, groupId: 2, groupName: '零分队', schoolNames: ['四川大学'], totalScore: 70, learningScore: 0, hackathonScore: 70, performanceRaw: '90', promptRaw: '80' },
+            { rank: 3, groupId: 3, groupName: '同分B', schoolNames: ['四川大学'], totalScore: 80, learningScore: 38.4, hackathonScore: 41.6, performanceRaw: '70', promptRaw: '70' },
+            { rank: 4, groupId: 4, groupName: '同分C', schoolNames: ['北京大学'], totalScore: 60, learningScore: 38.4, hackathonScore: 21.6, performanceRaw: '60', promptRaw: '60' },
+          ],
+        });
+      }
+      if (url.pathname.endsWith('queryCompetitionScoreList')) {
+        return ok({
+          total: 2,
+          list: [
+            { groupId: 2, groupName: '零分队', graduationSchool: '四川大学', provinceName: '四川省', webTotalScore: 610 },
+            { groupId: 3, groupName: '同分B', graduationSchool: '四川大学', provinceName: '四川省', webTotalScore: 605 },
+          ],
+        });
+      }
+      if (url.pathname.endsWith('webQueryTestPlatformQuestionList')) return ok({ list: [] });
+      if (url.pathname.endsWith('queryTestPlatformCampDetail')) return ok({ id: 21, campName: '2026', preCompetitionIds: '', finalCompetitionIds: '' });
+      if (url.pathname.endsWith('playoff/leaderboard')) return ok({ rows: [], total: 0, provisional: true });
+      return ok({ list: [] });
+    });
+
+    const allRes = await app.request('/api/finals/export.csv?sort=learning');
+    expect(allRes.status).toBe(200);
+    const allLines = (await allRes.text()).trim().split('\r\n');
+    expect(allLines).toHaveLength(4);
+    expect(allLines[1]).toContain('高分A');
+    expect(allLines[2]).toContain('同分B');
+    expect(allLines[2]).toContain(',38.4,2,96,');
+    expect(allLines[3]).toContain('同分C');
+    expect(allLines[3]).toContain(',38.4,2,96,');
+    expect(allLines.join('\n')).not.toContain('零分队');
+
+    const provRes = await app.request('/api/finals/export.csv?sort=learning&province=' + encodeURIComponent('四川省'));
+    expect(provRes.status).toBe(200);
+    const provLines = (await provRes.text()).trim().split('\r\n');
+    expect(provLines).toHaveLength(2);
+    expect(provLines[1]).toContain('同分B');
   });
 
   test('getFinalsLeaderboard uses cache for force=false and bypasses cache for force=true', async () => {

@@ -54,7 +54,7 @@ export interface PlayoffSearch {
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined);
 
 function parseFinalSearch(s: Record<string, unknown>): FinalSearch {
-  const sort = s.sort === 'performance' || s.sort === 'prompt' ? s.sort : undefined;
+  const sort = s.sort === 'learning' || s.sort === 'performance' || s.sort === 'prompt' ? s.sort : undefined;
   const tab = FINAL_TABS.includes(s.tab as FinalTab) ? (s.tab as FinalTab) : undefined;
   const legacyBoard = str(s.board);
   const legacyTab = TABS.includes(s.tab as Tab) ? (s.tab as Tab) : undefined;

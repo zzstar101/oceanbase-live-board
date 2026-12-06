@@ -80,7 +80,7 @@ url = "https://board.nerv-base.com/api/mcp"
 
 ### 榜单与赛题 ID
 
-查询榜单的 `boardId`：初赛总榜 `total`、初赛赛题 `q600071` 等、加赛 `playoff-combined` / `playoff-performance` / `playoff-prompt`，以及决赛 `finals-total` / `finals-performance` / `finals-prompt`（未开榜时返回 `status: "not_published"`）。
+查询榜单的 `boardId`：初赛总榜 `total`、初赛赛题 `q600071` 等、加赛 `playoff-combined` / `playoff-performance` / `playoff-prompt`，以及决赛 `finals-total` / `finals-learning` / `finals-performance` / `finals-prompt`（未开榜时返回 `status: "not_published"`）。
 
 预测的 `boardId` 使用**赛题 qID**：初赛 `q600071` 等、加赛 `q600081`。三种加赛榜共用 `q600081` 赛题的 ETA 模型，总榜不提供 ETA，决赛公开榜也不提供 ETA。可从 `oceanbase_list_boards` 的 `predictionBoardId` 获取对应预测 ID。
 
@@ -101,7 +101,7 @@ meta: {
 }
 ```
 
-超过 120 秒或抓取时间未知时标记为 `stale`。榜单同时提供来源 `source`；加赛与决赛学校、省份补充信息使用独立缓存，其抓取时间通过 `warnings` 说明。跨榜查询按 `groupId` 关联，最多检查 18 个榜单，`examinedBoards: [{ boardId, meta }]` 记录每个已检查榜单的时效。
+超过 120 秒或抓取时间未知时标记为 `stale`。榜单同时提供来源 `source`；加赛与决赛学校、省份补充信息使用独立缓存，其抓取时间通过 `warnings` 说明。跨榜查询按 `groupId` 关联，最多检查 19 个榜单，`examinedBoards: [{ boardId, meta }]` 记录每个已检查榜单的时效。
 
 ETA 使用赛题的提交时间与评测完成时间构建历史样本，初赛复用现有模型（见 [出分预测](prediction.md)），加赛使用 `q600081` 的赛题样本。暂无样本时显示**“暂无出分样本”**（`insufficient_data`），1–2 条样本时显示“出分样本不足 3 条”；至少 3 条有效样本且数据状态就绪后，返回预计出分时刻与 **80% 区间**。`lowMs` / `highMs` 为预测区间字段。数据时效与样本准备状态一并返回。
 

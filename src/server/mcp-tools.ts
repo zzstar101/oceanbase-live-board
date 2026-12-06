@@ -54,15 +54,20 @@ export const defaultMcpDataSource: McpDataSource = {
 };
 
 const STALE_MS = 120_000;
-const MAX_BOARDS = 18; // initial total + 11 tracks + 3 playoff boards + 3 finals boards; bounded team responses
+const MAX_BOARDS = 19; // initial total + 11 tracks + 3 playoff boards + 4 finals boards; bounded team responses
 const PLAYOFF_KEYS: PlayoffBoardKey[] = ['combined', 'performance', 'prompt'];
 const PLAYOFF_TITLES = { combined: '加赛综合榜', performance: '加赛性能榜', prompt: '加赛 Prompt 榜' };
-const FINALS_KEYS: FinalsBoardKey[] = ['total', 'performance', 'prompt'];
-const FINALS_TITLES: Record<FinalsBoardKey, string> = { total: '决赛综合榜', performance: '决赛性能榜', prompt: '决赛 Agent Prompt 榜' };
+const FINALS_KEYS: FinalsBoardKey[] = ['total', 'learning', 'performance', 'prompt'];
+const FINALS_TITLES: Record<FinalsBoardKey, string> = {
+  total: '决赛综合榜',
+  learning: '决赛学习榜',
+  performance: '决赛性能榜',
+  prompt: '决赛 Agent Prompt 榜',
+};
 const boardIdSchema = z
   .string()
   .max(40)
-  .regex(/^(total|q[1-9]\d{0,11}|playoff-(combined|performance|prompt)|finals-(total|performance|prompt))$/)
+  .regex(/^(total|q[1-9]\d{0,11}|playoff-(combined|performance|prompt)|finals-(total|learning|performance|prompt))$/)
   .describe('榜单 ID；先调用 oceanbase_list_boards 发现，例如 total、q600071、playoff-combined、finals-total');
 const groupIdSchema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe('公开队伍 groupId（跨榜唯一关联键）');
 const provinceSchema = z.string().trim().min(1).max(100).describe('省份全称精确匹配，例如 四川省；__none__ 表示未填省份，只对已有公开资料筛选');
@@ -149,7 +154,14 @@ async function loadBoard(source: McpDataSource, boardId: string, now: number, ex
         title: FINALS_TITLES[key],
         kind: 'finals',
         source: FINALS_OFFICIAL_URL,
-        scoreMetric: key === 'total' ? 'totalScore' : key === 'performance' ? 'performanceRaw' : 'promptRaw',
+        scoreMetric:
+          key === 'total'
+            ? 'totalScore'
+            : key === 'learning'
+              ? 'learningScore'
+              : key === 'performance'
+                ? 'performanceRaw'
+                : 'promptRaw',
         questionId: null,
         supportsPrediction: false,
         predictionBoardId: null,
@@ -207,6 +219,7 @@ function publicRow(r: Row, localRank?: number, extra?: PlayoffRow, finalsExtra?:
       promptRawScore: extra.promptRawScore, promptPoints: extra.promptPoints, promptRank: extra.promptRank,
       combinedRank: extra.combinedRank, playoffScore: extra.playoffScore, preliminaryScore: extra.preliminaryScore, totalScore: extra.totalScore } : {}),
     ...(finalsExtra ? { schoolNames: finalsExtra.schoolNames, totalScore: finalsExtra.totalScore, learningScore: finalsExtra.learningScore,
+      learningRank: finalsExtra.learningRank, learningRawEst: finalsExtra.learningRawEst,
       hackathonScore: finalsExtra.hackathonScore, performanceRaw: finalsExtra.performanceRaw, performanceRank: finalsExtra.performanceRank,
       promptRaw: finalsExtra.promptRaw, promptRank: finalsExtra.promptRank } : {}),
   };
@@ -227,7 +240,7 @@ export function registerBoardTools(server: McpServer, source: McpDataSource = de
   const now = () => source.now?.() ?? Date.now();
   const run = (action: () => Promise<Payload>) => safely(action, now);
   server.registerTool('oceanbase_list_boards', {
-    title: '发现 OceanBase 榜单', description: '列出初赛总榜、11 个赛道、加赛三榜与决赛三榜（finals-total / finals-performance / finals-prompt）的 ID、分数口径、时间与可用性；predictionBoardId 指向各赛题的出分预测入口。',
+    title: '发现 OceanBase 榜单', description: '列出初赛总榜、11 个赛道、加赛三榜与决赛四榜（finals-total / finals-learning / finals-performance / finals-prompt）的 ID、分数口径、时间与可用性；predictionBoardId 指向各赛题的出分预测入口。',
     inputSchema: z.object({}).strict(), outputSchema, annotations,
   }, () => run(async () => {
     const at = now();
@@ -290,7 +303,7 @@ export function registerBoardTools(server: McpServer, source: McpDataSource = de
   }));
 
   server.registerTool('oceanbase_get_team', {
-    title: '队伍跨榜详情', description: '按 groupId 精确关联初赛、加赛与决赛，最多返回18个榜、每榜一条最好成绩；同时列出已查询榜单及数据时间。',
+    title: '队伍跨榜详情', description: '按 groupId 精确关联初赛、加赛与决赛，最多返回19个榜、每榜一条最好成绩；同时列出已查询榜单及数据时间。',
     inputSchema: z.object({ groupId: groupIdSchema }).strict(), outputSchema, annotations,
   }, ({ groupId }) => run(async () => {
     const at = now();

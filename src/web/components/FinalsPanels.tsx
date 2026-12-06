@@ -39,6 +39,7 @@ export function FinalsBreakdownPanel({
 
   const totals = ordered.map((t) => t.totalScore);
   const learnings = ordered.map((t) => t.learningScore);
+  const learningScored = ordered.filter((t) => t.learningRank != null).map((t) => t.learningScore);
   const hackathons = ordered.map((t) => t.hackathonScore);
   const perfCount = ordered.filter((t) => t.performanceRaw != null).length;
   const promptCount = ordered.filter((t) => t.promptRaw != null).length;
@@ -87,9 +88,10 @@ export function FinalsBreakdownPanel({
             </div>
           </div>
           <div className="rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/50">
-            <div className="text-xs text-slate-500 dark:text-slate-400">学习均值 / 最高</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">学习均值(已出分) / 最高</div>
             <div className="num mt-0.5 text-lg font-semibold">
-              {fmtScore(avgOf(learnings), 2)} <span className="text-xs font-normal text-slate-400">/ {fmtScore(Math.max(...learnings), 2)}</span>
+              {learningScored.length ? fmtScore(avgOf(learningScored), 2) : '0.00'}{' '}
+              <span className="text-xs font-normal text-slate-400">/ {fmtScore(Math.max(...learnings), 2)}</span>
             </div>
           </div>
           <div className="rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/50">
@@ -99,9 +101,10 @@ export function FinalsBreakdownPanel({
             </div>
           </div>
           <div className="rounded-lg bg-slate-50 px-3 py-2.5 dark:bg-slate-800/50">
-            <div className="text-xs text-slate-500 dark:text-slate-400">黑客松有分队伍</div>
+            <div className="text-xs text-slate-500 dark:text-slate-400">各分项已出分队伍</div>
             <div className="num mt-0.5 text-lg font-semibold">
-              {perfCount} <span className="text-xs font-normal text-slate-400">性能 · {promptCount} Prompt</span>
+              {learningScored.length}{' '}
+              <span className="text-xs font-normal text-slate-400">学习 · {perfCount} 性能 · {promptCount} Prompt</span>
             </div>
           </div>
         </div>
@@ -319,6 +322,9 @@ export function FinalsFeedPanel({
                       <span className={x.prevRank > x.rank ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'}>
                         （{x.prevRank > x.rank ? '↑' : '↓'} 自 {x.prevRank}）
                       </span>
+                    )}
+                    {x.prevLearningScore != null && Math.abs(x.learningScore - x.prevLearningScore) > 1e-9 && (
+                      <span className="text-emerald-600 dark:text-emerald-400"> · 学习 {fmtScore(x.learningScore, 2)}</span>
                     )}
                     {x.kind === 'new' && <span className="text-brand-600"> · 首次上榜</span>}
                   </span>

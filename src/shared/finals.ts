@@ -77,6 +77,8 @@ export interface FinalsTeamRow {
   rank: number;
   totalScore: number;
   learningScore: number;
+  learningRank: number | null;
+  learningRawEst: number | null;
   hackathonScore: number;
   performanceRaw: string | null;
   performanceScore: number | null;
@@ -212,11 +214,28 @@ function computeDecimalRanks(
   return out;
 }
 
+function computeLearningRanks(rows: FinalsRow[]): Map<number, number> {
+  const ranked = rows
+    .map((r, index) => ({ r, index, score: r.learningScore }))
+    .filter((x) => x.score > EPS)
+    .sort((a, b) => b.score - a.score || a.r.rank - b.r.rank || a.index - b.index);
+  const out = new Map<number, number>();
+  let curRank = 0;
+  ranked.forEach((item, idx) => {
+    if (idx === 0 || Math.abs(ranked[idx - 1]!.score - item.score) > EPS) {
+      curRank = idx + 1;
+    }
+    out.set(item.r.groupId, curRank);
+  });
+  return out;
+}
+
 /** 构造前端/导出/MCP 共用的决赛队伍行，计算子题并列排名与参考排名分，并按 groupId 补齐元数据。 */
 export function buildFinalsTeams(
   rows: FinalsRow[],
   meta?: Map<number, FinalsTeamMeta> | null,
 ): FinalsTeamRow[] {
+  const learningRanks = computeLearningRanks(rows);
   const perfRanks = computeDecimalRanks(rows, (r) => r.performanceRaw);
   const promptRanks = computeDecimalRanks(rows, (r) => r.promptRaw);
   return rows.map((r) => {
@@ -234,6 +253,8 @@ export function buildFinalsTeams(
       rank: r.rank,
       totalScore: r.totalScore,
       learningScore: r.learningScore,
+      learningRank: learningRanks.get(r.groupId) ?? null,
+      learningRawEst: r.learningScore > EPS ? finalsLearningRawEstimate(r.learningScore) : null,
       hackathonScore: r.hackathonScore,
       performanceRaw: r.performanceRaw,
       performanceScore: r.performanceScore,
@@ -252,12 +273,19 @@ export function buildFinalsTeams(
   });
 }
 
-/** 按指定子榜视图排序与过滤（性能/Prompt 仅保留已有该项成绩的队伍，并用十进制高精度降序）。 */
+/** 按指定子榜视图排序与过滤（学习/性能/Prompt 仅保留已有该项有效成绩的队伍；性能与 Prompt 用十进制高精度降序）。 */
 export function finalsTabTeams(teams: FinalsTeamRow[], tab: FinalsBoardKey): FinalsTeamRow[] {
   if (tab === 'total') {
     return teams
       .slice()
       .sort((a, b) => a.rank - b.rank || b.totalScore - a.totalScore || a.name.localeCompare(b.name, 'zh-CN'));
+  }
+  if (tab === 'learning') {
+    return teams
+      .map((t, index) => ({ t, index }))
+      .filter((x) => x.t.learningScore > EPS)
+      .sort((a, b) => b.t.learningScore - a.t.learningScore || a.t.rank - b.t.rank || a.index - b.index)
+      .map((x) => x.t);
   }
   const pick = tab === 'performance' ? (t: FinalsTeamRow) => t.performanceRaw : (t: FinalsTeamRow) => t.promptRaw;
   return teams
@@ -269,12 +297,14 @@ export function finalsTabTeams(teams: FinalsTeamRow[], tab: FinalsBoardKey): Fin
 
 export function finalsTabRank(t: FinalsTeamRow, tab: FinalsBoardKey): number | null {
   if (tab === 'total') return t.rank;
+  if (tab === 'learning') return t.learningRank;
   if (tab === 'performance') return t.performanceRank;
   return t.promptRank;
 }
 
 export function finalsTabScore(t: FinalsTeamRow, tab: FinalsBoardKey): number | null {
   if (tab === 'total') return t.totalScore;
+  if (tab === 'learning') return t.learningScore > EPS ? t.learningScore : null;
   if (tab === 'performance') return t.performanceScore;
   return t.promptScore;
 }

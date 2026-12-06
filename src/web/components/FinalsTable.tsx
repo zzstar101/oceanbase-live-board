@@ -135,7 +135,14 @@ export function FinalsTable({
       }),
       col.accessor((r) => undef(finalsTabRank(r, sort)), {
         id: 'rank',
-        header: sort === 'total' ? '名次' : sort === 'performance' ? '性能名次' : 'Prompt 名次',
+        header:
+          sort === 'total'
+            ? '名次'
+            : sort === 'learning'
+              ? '学习名次'
+              : sort === 'performance'
+                ? '性能名次'
+                : 'Prompt 名次',
         sortFn: 'basic',
         sortUndefined: 'last',
         cell: (c) => {
@@ -179,6 +186,11 @@ export function FinalsTable({
               {sort === 'total' && (
                 <div className="num mt-0.5 text-[11px] text-slate-400 sm:hidden">
                   学习 {fmtScore(r.learningScore, 2)} · 黑客松 {fmtScore(r.hackathonScore, 2)}
+                </div>
+              )}
+              {sort === 'learning' && (
+                <div className="num mt-0.5 text-[11px] text-slate-400 sm:hidden">
+                  原始分(估) {fmtScore(r.learningRawEst, 2)}/100 · 综合 #{r.rank}
                 </div>
               )}
             </div>
@@ -236,6 +248,52 @@ export function FinalsTable({
               <div className="flex items-center justify-end gap-1.5">
                 {ch && ch.prevTotalScore != null && <ScoreDelta d={r.totalScore - ch.prevTotalScore} />}
                 <span className="num font-semibold text-slate-900 dark:text-slate-100">{fmtScore(r.totalScore, 2)}</span>
+              </div>
+            );
+          },
+          meta: { className: 'text-right whitespace-nowrap w-[6.5rem] sm:w-[8rem]' },
+        }),
+      ]);
+    }
+
+    if (sort === 'learning') {
+      return col.columns([
+        ...baseCols,
+        col.accessor((r) => undef(r.learningRawEst), {
+          id: 'learningRawEst',
+          header: '原始分(估)',
+          sortFn: 'basic',
+          sortUndefined: 'last',
+          sortDescFirst: true,
+          cell: (c) => <span className="num text-slate-600 dark:text-slate-300">{fmtScore(c.getValue(), 2)}</span>,
+          meta: { className: 'hidden sm:table-cell text-right w-[6.5rem]' },
+        }),
+        col.accessor('totalScore', {
+          header: '综合分',
+          sortFn: 'basic',
+          sortDescFirst: true,
+          cell: (c) => {
+            const r = c.row.original;
+            return (
+              <div className="flex items-center justify-end gap-1.5">
+                <span className="num text-slate-700 dark:text-slate-300">{fmtScore(r.totalScore, 2)}</span>
+                <span className="num text-[11px] text-slate-400">#{r.rank}</span>
+              </div>
+            );
+          },
+          meta: { className: 'hidden sm:table-cell text-right whitespace-nowrap w-[7rem]' },
+        }),
+        col.accessor('learningScore', {
+          header: '学习得分',
+          sortFn: 'basic',
+          sortDescFirst: true,
+          cell: (c) => {
+            const r = c.row.original;
+            const ch = changes.get(r.key);
+            return (
+              <div className="flex items-center justify-end gap-1.5">
+                {ch && ch.prevLearningScore != null && <ScoreDelta d={r.learningScore - ch.prevLearningScore} />}
+                <span className="num font-semibold text-slate-900 dark:text-slate-100">{fmtScore(r.learningScore, 2)}</span>
               </div>
             );
           },
@@ -303,9 +361,11 @@ export function FinalsTable({
       <Empty>
         {sort === 'total'
           ? '没有符合条件的决赛队伍'
-          : sort === 'performance'
-            ? '暂无有效的性能子题成绩'
-            : '暂无有效的 Agent Prompt 成绩'}
+          : sort === 'learning'
+            ? '暂无已出分的学习部分成绩'
+            : sort === 'performance'
+              ? '暂无有效的性能子题成绩'
+              : '暂无有效的 Agent Prompt 成绩'}
       </Empty>
     );
   }
@@ -373,9 +433,11 @@ export function FinalsTable({
         点击任意一行查看该队学习/黑客松分拆与晋级履历。{province ? '「省内」为当前省份筛选后的名次；' : ''}
         {sort === 'total'
           ? '综合分 = 学习得分（40）+ 黑客松得分（80），答辩规则待官方公布。'
-          : sort === 'performance'
-            ? '性能原始分 = 静态 QPS + 更新 QPS（越高越好，8 项 mysqltest 全过准入），按十进制高精度降序、同分并列；参考排名分 = max(40 − 0.5×(名次−1), 0)。'
-            : 'Prompt 原始分按十进制高精度降序排列、同分并列；参考排名分 = max(40 − 0.5×(名次−1), 0)。'}
+          : sort === 'learning'
+            ? '仅列出学习得分 > 0 的已出分队伍（未出分 / 0 分暂不计入子榜）；学习得分 = 原始百分制 × 0.4（满分 40），按学习得分降序、同分并列。'
+            : sort === 'performance'
+              ? '性能原始分 = 静态 QPS + 更新 QPS（越高越好，8 项 mysqltest 全过准入），按十进制高精度降序、同分并列；参考排名分 = max(40 − 0.5×(名次−1), 0)。'
+              : 'Prompt 原始分按十进制高精度降序排列、同分并列；参考排名分 = max(40 − 0.5×(名次−1), 0)。'}
       </p>
     </div>
   );

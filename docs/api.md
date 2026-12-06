@@ -12,7 +12,7 @@ Bun 本地服务与 Cloudflare Worker 共用同一套 Hono 路由（`src/server/
 | `GET /api/finals` | 决赛首屏：公开决赛榜（`published` / `rows`）、决赛赛题列表（含 `600083`、`600085`）与学习/黑客松提测配置 |
 | `GET /api/finals/history?fields=meta\|full&after=0&limit=100` | 决赛变动历史帧（Worker SQLite DO 自动去重录制）；`fields=meta` 仅返回摘要与前三名，`full` 含每帧完整 `rows` |
 | `GET /api/finals/history.jsonl?after=0&limit=2000` | 决赛变动历史 NDJSON 全帧下载（每行一个含 `at`、`iso`、`top3`、`rows` 的 JSON 帧） |
-| `GET /api/finals/export.csv?sort=total\|performance\|prompt[&province=<省份全称>]` | 决赛导出 CSV（含综合/学习/黑客松分、性能与 Prompt 原始分/名次/参考排名分及晋级路径，按 `groupId` 补齐省份/导师） |
+| `GET /api/finals/export.csv?sort=total\|learning\|performance\|prompt[&province=<省份全称>]` | 决赛导出 CSV（含综合/学习/黑客松分、学习/性能/Prompt 排名、原始分或估算原始分、参考排名分及晋级路径，按 `groupId` 补齐省份/导师） |
 | `GET /api/playoff` | 加赛首屏：入口、提测配置、题目介绍（`entry` / `submission` / `question`） |
 | `GET /api/playoff/leaderboard?board=combined\|performance\|prompt[&questionId=600081][&pageNo=1&pageSize=100]` | 加赛榜；不传 `questionId` 时服务端从 `playoff/entry` 取；`pageNo` 1–10000，`pageSize` 1–100 |
 | `GET /api/playoff/export.csv?sort=combined\|performance\|prompt[&province=<省份全称>]` | 一题两子题合并 CSV（含初赛第 51 名起的全部队伍）；按 `sort` 排序，学校/省份/导师按 `groupId` 从初赛快照补齐；兼容旧 `board` 参数 |
@@ -36,7 +36,7 @@ Bun 本地服务与 Cloudflare Worker 共用同一套 Hono 路由（`src/server/
 | `oceanbase_analyze_cutoff` | `{ boardId: string, rank?: number, groupId?: number, province?: string }` |
 | `oceanbase_predict_score_time` | `{ boardId: string, submittedAt: string }` |
 
-查询榜单 ID 使用 `total`、`q600071` 等初赛赛题、`playoff-combined` / `playoff-performance` / `playoff-prompt`，以及决赛 `finals-total` / `finals-performance` / `finals-prompt`。分页默认 `offset=0`、`limit=20`，最多 100 条，参数严格校验。队伍跨榜成绩按数字 `groupId` 关联；分数线按所选榜单或省份范围计算。
+查询榜单 ID 使用 `total`、`q600071` 等初赛赛题、`playoff-combined` / `playoff-performance` / `playoff-prompt`，以及决赛 `finals-total` / `finals-learning` / `finals-performance` / `finals-prompt`。分页默认 `offset=0`、`limit=20`，最多 100 条，参数严格校验。队伍跨榜成绩按数字 `groupId` 关联；分数线按所选榜单或省份范围计算。
 
 预测 `boardId` 使用赛题 qID：初赛 `q600071` 等，加赛 `q600081`；三种加赛榜共用该赛题的 ETA 模型，总榜不提供 ETA，决赛公开榜也不提供 ETA。发现工具返回 `predictionBoardId`。暂无样本时显示“暂无出分样本”（`insufficient_data`），至少 3 条有效提交 / 出分样本且数据状态就绪后，返回预计出分时刻与 80% 区间。
 
@@ -92,6 +92,6 @@ camp 配置   GET .../testplatform/camp/queryTestPlatformCampDetail?campId=21
 ```
 
 - `published: false` 时 `rows` 为空；开榜后 `rows[]` 返回 `rank`、`groupId`、`groupName`、`schoolNames[]`、`totalScore`、`learningScore`（满分 40）、`hackathonScore`（满分 80）、`performanceRaw`、`promptRaw`（后两项为高精度十进制字符串，不含时间戳）。
-- 性能榜与 Agent Prompt 榜从 `rows` 派生：按十进制字符串去除前导/尾随 0 后精确降序排列，同分并列（1, 1, 3…）。黑客松（`600085`，`resultFormat=FINAL_HACKATHON`，`maxScore=80`，12-05 08:00 ~ 12-06 01:00 限 5 次）性能原始分为 `静态 QPS + 更新 QPS`。
+- 学习榜、性能榜与 Agent Prompt 榜均从 `rows` 派生：学习榜过滤 `learningScore > 0` 并按降序同分并列（同时提供估算原始百分制 `learningRawEst = learningScore / 0.4`）；性能与 Prompt 榜按十进制字符串去除前导/尾随 0 后精确降序排列，同分并列（1, 1, 3…）。黑客松（`600085`，`resultFormat=FINAL_HACKATHON`，`maxScore=80`，12-05 08:00 ~ 12-06 01:00 限 5 次）性能原始分为 `静态 QPS + 更新 QPS`。
 - `webQueryTestPlatformQuestionList` 已包含决赛学习题 `600083` 与黑客松题 `600085`（`queryTestPlatformScoreList` 均返回 508），服务端通过白名单与 `campDetail.preCompetitionIds` 将其隔离在初赛快照之外。
 - Worker 端通过 `FinalsHistory` SQLite Durable Object 与定时 Cron（2026-12-06 10:00 前每分钟高频，之后北京时间 10:00–22:00 每 10 分钟、其余时段每 2 小时，至周二 12-08 结束停录）在规范化内容哈希变化时记录决赛帧，可通过 `GET /api/finals/history` 与 `GET /api/finals/history.jsonl` 导出历史变化。

@@ -73,13 +73,14 @@ describe('public read-only MCP tools', () => {
       expect(tool.inputSchema.additionalProperties).toBe(false);
     }
     const out = await call(client, 'list_boards');
-    expect(out.boards).toHaveLength(18);
+    expect(out.boards).toHaveLength(19);
     expect(out.boards.map((b: any) => b.boardId)).toContain('playoff-prompt');
     expect(out.boards.map((b: any) => b.boardId)).toContain('finals-total');
+    expect(out.boards.map((b: any) => b.boardId)).toContain('finals-learning');
     for (const id of ['playoff-combined', 'playoff-performance', 'playoff-prompt']) {
       expect(out.boards.find((b: any) => b.boardId === id)).toMatchObject({ supportsPrediction: true, predictionBoardId: 'q600081' });
     }
-    for (const id of ['finals-total', 'finals-performance', 'finals-prompt']) {
+    for (const id of ['finals-total', 'finals-learning', 'finals-performance', 'finals-prompt']) {
       expect(out.boards.find((b: any) => b.boardId === id)).toMatchObject({ supportsPrediction: false, predictionBoardId: null, status: 'ok' });
     }
     expect(out.boards.find((b: any) => b.boardId === 'total')).toMatchObject({ supportsPrediction: false, predictionBoardId: null });
@@ -148,7 +149,7 @@ describe('public read-only MCP tools', () => {
     expect(out.entries.map((x: any) => x.boardId)).not.toContain('q600071');
     expect(out.entries.filter((x: any) => x.boardId === 'q600072')).toHaveLength(1);
     expect(out.entries.find((x: any) => x.boardId === 'q600072').row.score).toBe(90);
-    expect(out.entries.length).toBeLessThanOrEqual(18);
+    expect(out.entries.length).toBeLessThanOrEqual(19);
     expect((await call(client, 'get_team', { groupId: 999 })).status).toBe('not_found');
   });
 
@@ -341,6 +342,7 @@ describe('public read-only MCP tools', () => {
     const pubRows = [
       finalsRow({ rank: 1, groupId: 1, groupName: '队一', totalScore: 112.5, performanceRaw: '100.00000009', performanceScore: 100.00000009, promptRaw: '80', promptScore: 80 }),
       finalsRow({ rank: 2, groupId: 2, groupName: '队二', schoolNames: ['清华大学', '复旦大学'], totalScore: 110, learningScore: 34, hackathonScore: 76, performanceRaw: '100.0000001', performanceScore: 100.0000001, promptRaw: null, promptScore: null }),
+      finalsRow({ rank: 3, groupId: 3, groupName: '未出分队', schoolNames: ['浙江大学'], totalScore: 50, learningScore: 0, hackathonScore: 50, performanceRaw: null, performanceScore: null, promptRaw: null, promptScore: null }),
     ];
     const pubClient = await connect(source(
       [board({ rows: [row({ groupId: 1, advisor: 'SecretAdvisor' }), row({ groupId: 2, rank: 2, province: '上海市', advisor: 'SecretTwo' })] })],
@@ -352,14 +354,25 @@ describe('public read-only MCP tools', () => {
     expect((await call(pubClient, 'query_leaderboard', { boardId: 'finals-total', query: 'SecretAdvisor' })).total).toBe(0);
     expect(JSON.stringify(perfOut)).not.toContain('Secret');
 
+    const learnOut = await call(pubClient, 'query_leaderboard', { boardId: 'finals-learning' });
+    expect(learnOut.board).toMatchObject({ boardId: 'finals-learning', scoreMetric: 'learningScore' });
+    expect(learnOut.rows.map((r: any) => r.groupId)).toEqual([1, 2]);
+    expect(learnOut.rows[0]).toMatchObject({ rank: 1, learningScore: 36, learningRank: 1, learningRawEst: 90 });
+    expect(learnOut.rows[1]).toMatchObject({ rank: 2, learningScore: 34, learningRank: 2, learningRawEst: 85, province: '上海市', school: '清华大学、复旦大学' });
+
     const cutoffOut = await call(pubClient, 'analyze_cutoff', { boardId: 'finals-total' });
     expect(cutoffOut.targetRank).toBe(20);
     const teamOut = await call(pubClient, 'get_team', { groupId: 2 });
     expect(teamOut.entries.map((e: any) => e.boardId)).toContain('finals-total');
+    expect(teamOut.entries.map((e: any) => e.boardId)).toContain('finals-learning');
     expect(teamOut.entries.map((e: any) => e.boardId)).toContain('finals-performance');
     expect(teamOut.entries.map((e: any) => e.boardId)).not.toContain('finals-prompt');
 
-    for (const id of ['finals-total', 'finals-performance', 'finals-prompt', 'q600083', 'q600085']) {
+    const team3Out = await call(pubClient, 'get_team', { groupId: 3 });
+    expect(team3Out.entries.map((e: any) => e.boardId)).toContain('finals-total');
+    expect(team3Out.entries.map((e: any) => e.boardId)).not.toContain('finals-learning');
+
+    for (const id of ['finals-total', 'finals-learning', 'finals-performance', 'finals-prompt', 'q600083', 'q600085']) {
       expect((await call(pubClient, 'predict_score_time', { boardId: id, submittedAt: iso(NOW) })).status).toBe('unsupported');
     }
   });
