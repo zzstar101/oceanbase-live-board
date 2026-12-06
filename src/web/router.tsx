@@ -13,7 +13,7 @@ import { LiveProvider } from './lib/live.tsx';
 export const TABS = ['rank', 'dist', 'region', 'promo', 'timing'] as const;
 export type Tab = (typeof TABS)[number];
 
-export const FINAL_TABS = ['rank', 'dist', 'region', 'breakdown'] as const;
+export const FINAL_TABS = ['rank', 'charts', 'dist', 'region', 'breakdown'] as const;
 export type FinalTab = (typeof FINAL_TABS)[number];
 
 export interface FinalSearch {

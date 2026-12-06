@@ -63,11 +63,21 @@ export interface FinalsPredictionModel {
   stdRaw: number | null;
   minRaw: number | null;
   maxRaw: number | null;
+  rawP10: number | null;
+  rawMedian: number | null;
+  rawP90: number | null;
   cutoffMedian: number | null;
   cutoffP10: number | null;
   cutoffP90: number | null;
   /** 内部预计算数据，供 predictFinalsTeam 复用。 */
   readonly _internal: PredictionInternals;
+}
+
+function distQuantile(dist: DiscreteDist, q: number): number {
+  for (let s = 0; s <= 100; s++) {
+    if (1 - dist.tailGe[s + 1]! >= q - EPS) return s;
+  }
+  return 100;
 }
 
 function buildKdeDist(raws: number[], shift = 0, bw = KDE_BANDWIDTH): DiscreteDist {
@@ -214,6 +224,8 @@ export function buildFinalsPredictionModel(
         : null;
   const minRaw = n > 0 ? Math.min(...raws) : null;
   const maxRaw = n > 0 ? Math.max(...raws) : null;
+  const sortedRaws = n > 0 ? [...raws].sort((a, b) => a - b) : [];
+  const empQ = (q: number) => (sortedRaws.length ? sortedRaws[Math.floor((sortedRaws.length - 1) * q)]! : null);
 
   if (teams.length < cutoffRank) {
     return {
@@ -226,6 +238,9 @@ export function buildFinalsPredictionModel(
       stdRaw,
       minRaw,
       maxRaw,
+      rawP10: empQ(0.1),
+      rawMedian: empQ(0.5),
+      rawP90: empQ(0.9),
       cutoffMedian: null,
       cutoffP10: null,
       cutoffP90: null,
@@ -246,6 +261,9 @@ export function buildFinalsPredictionModel(
       stdRaw,
       minRaw,
       maxRaw,
+      rawP10: empQ(0.1),
+      rawMedian: empQ(0.5),
+      rawP90: empQ(0.9),
       cutoffMedian: line,
       cutoffP10: line,
       cutoffP90: line,
@@ -264,6 +282,9 @@ export function buildFinalsPredictionModel(
       stdRaw,
       minRaw,
       maxRaw,
+      rawP10: empQ(0.1),
+      rawMedian: empQ(0.5),
+      rawP90: empQ(0.9),
       cutoffMedian: null,
       cutoffP10: null,
       cutoffP90: null,
@@ -288,6 +309,9 @@ export function buildFinalsPredictionModel(
     stdRaw,
     minRaw,
     maxRaw,
+    rawP10: distQuantile(dist, 0.1),
+    rawMedian: distQuantile(dist, 0.5),
+    rawP90: distQuantile(dist, 0.9),
     cutoffP10: quantileCutoff(0.1, maxStep, graded, ungraded, dist, cutoffRank),
     cutoffMedian: quantileCutoff(0.5, maxStep, graded, ungraded, dist, cutoffRank),
     cutoffP90: quantileCutoff(0.9, maxStep, graded, ungraded, dist, cutoffRank),
@@ -526,6 +550,61 @@ export function predictFinalsTeam(
     needRawFor50,
     rankDist,
   };
+}
+
+export interface FinalsScoreCurvePoint {
+  score: number;
+  probTopK: number;
+  probStrictTopK: number;
+}
+
+/** 扫描预测线附近总分区间，输出每 0.5 分对应进入前 K 名的 S 形概率曲线。 */
+export function buildFinalsScoreCurve(model: FinalsPredictionModel): FinalsScoreCurvePoint[] {
+  const { dist, graded, ungraded } = model._internal;
+  if (model.status !== 'ready' || model.cutoffP10 == null || model.cutoffP90 == null || !dist) {
+    return [];
+  }
+  const loHalf = Math.max(0, Math.floor((model.cutoffP10 - 7) * 2));
+  const hiHalf = Math.min(240, Math.ceil((model.cutoffP90 + 7) * 2));
+  const points: FinalsScoreCurvePoint[] = [];
+  for (let h = loHalf; h <= hiHalf; h++) {
+    const score = h / 2;
+    const res = evalFixedScore(score, -1, dist, graded, ungraded, model.cutoffRank, { needStrict: true });
+    points.push({ score, probTopK: res.probTopK, probStrictTopK: res.probStrictTopK });
+  }
+  return points;
+}
+
+export interface FinalsLearningTrendPoint {
+  /** 按队名判分顺序的 1-based 序号。 */
+  index: number;
+  team: FinalsTeamRow;
+  raw: number;
+  rollingAvg: number;
+}
+
+/** 按官方 ASCII/UTF-16 判分顺序整理已出学习分队伍并计算滑动均值，辅助观察打分松紧变化。 */
+export function buildLearningTrend(teams: FinalsTeamRow[], windowSize = 5): FinalsLearningTrendPoint[] {
+  const w = Math.max(1, Math.floor(windowSize));
+  const sorted = teams
+    .filter((t) => t.learningRank != null)
+    .slice()
+    .sort((a, b) => {
+      const x = a.name.toLowerCase();
+      const y = b.name.toLowerCase();
+      return x < y ? -1 : x > y ? 1 : a.groupId - b.groupId;
+    });
+  const out: FinalsLearningTrendPoint[] = [];
+  let sum = 0;
+  for (let i = 0; i < sorted.length; i++) {
+    const team = sorted[i]!;
+    const raw = Math.round((team.learningScore / 0.4) * 100) / 100;
+    sum += raw;
+    if (i >= w) sum -= out[i - w]!.raw;
+    const count = Math.min(i + 1, w);
+    out.push({ index: i + 1, team, raw, rollingAvg: Math.round((sum / count) * 100) / 100 });
+  }
+  return out;
 }
 
 export function fmtProb(p: number): string {

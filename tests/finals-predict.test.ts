@@ -1,11 +1,16 @@
 import { describe, expect, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { buildFinalsTeams } from '../src/shared/finals.ts';
 import {
   buildFinalsPredictionModel,
+  buildFinalsScoreCurve,
+  buildLearningTrend,
   fmtProb,
   MIN_GRADED_TEAMS,
   predictFinalsTeam,
 } from '../src/shared/finals-predict.ts';
+import { FinalsChartsPanel } from '../src/web/components/FinalsChartsPanel.tsx';
 import type { FinalsRow } from '../src/shared/types.ts';
 
 function makeRows(specs: { gid?: number; hack: number; rawLearn?: number }[]): FinalsRow[] {
@@ -212,5 +217,79 @@ describe('finals Top-K promotion probability prediction', () => {
 
     expect(model.status).toBe('ready');
     expect(elapsed).toBeLessThan(100);
+  });
+
+  test('computes rawP10/rawMedian/rawP90, monotonic S-curve, and alphabetical learning trend', () => {
+    const specs = [
+      ...Array.from({ length: 12 }, (_, i) => ({ gid: i + 1, hack: 58 - i * 1.2, rawLearn: 80 + (i % 15) })),
+      ...Array.from({ length: 14 }, (_, i) => ({ gid: 20 + i, hack: 56 - i * 1.1, rawLearn: 0 })),
+    ];
+    const teams = buildFinalsTeams(makeRows(specs));
+    // Rename first 6 graded teams with mixed case to verify case-insensitive alphabetical ordering
+    const names = ['zeta', 'Alpha', 'gamma', 'beta', 'Delta', 'epsilon'];
+    const renamed = teams.map((t) => (t.groupId <= names.length ? { ...t, name: names[t.groupId - 1]! } : t));
+    const model = buildFinalsPredictionModel(renamed, 20);
+
+    expect(model.status).toBe('ready');
+    expect(model.rawP10!).toBeLessThanOrEqual(model.rawMedian!);
+    expect(model.rawMedian!).toBeLessThanOrEqual(model.rawP90!);
+
+    const curve = buildFinalsScoreCurve(model);
+    expect(curve.length).toBeGreaterThan(10);
+    expect(curve[0]!.probTopK).toBeLessThan(0.1);
+    expect(curve[curve.length - 1]!.probTopK).toBeGreaterThan(0.9);
+    for (let i = 1; i < curve.length; i++) {
+      expect(curve[i]!.probTopK).toBeGreaterThanOrEqual(curve[i - 1]!.probTopK - 1e-12);
+    }
+
+    // Score curve returns [] when finalized or insufficient
+    const finalizedTeams = buildFinalsTeams(
+      Array.from({ length: 22 }, (_, i) => ({
+        ...makeRows([{ gid: i + 1, hack: 50 + (i % 10), rawLearn: 85 + (i % 8) }])[0]!,
+        rank: i + 1,
+      })),
+    );
+    expect(buildFinalsScoreCurve(buildFinalsPredictionModel(finalizedTeams, 20))).toEqual([]);
+    expect(buildFinalsScoreCurve(buildFinalsPredictionModel([], 20))).toEqual([]);
+    expect(buildFinalsPredictionModel([], 20).rawP10).toBeNull();
+
+    const trend = buildLearningTrend(renamed, 5);
+    expect(trend).toHaveLength(12);
+    const firstSixNames = trend.filter((pt) => pt.team.groupId <= 6).map((pt) => pt.team.name);
+    expect(firstSixNames).toEqual(['Alpha', 'beta', 'Delta', 'epsilon', 'gamma', 'zeta']);
+    expect(trend.every((pt) => pt.team.learningScore > 0)).toBe(true);
+    // Check 5-team trailing rolling average at index 5 (0-based 4) and 6 (0-based 5)
+    const avg5 = trend.slice(0, 5).reduce((s, x) => s + x.raw, 0) / 5;
+    expect(trend[4]!.rollingAvg).toBe(Math.round(avg5 * 100) / 100);
+    const avg5Next = trend.slice(1, 6).reduce((s, x) => s + x.raw, 0) / 5;
+    expect(trend[5]!.rollingAvg).toBe(Math.round(avg5Next * 100) / 100);
+  });
+
+  test('renders FinalsChartsPanel via SSR cleanly for ready and insufficient models without NaN', () => {
+    const specs = Array.from({ length: 26 }, (_, i) => ({
+      gid: i + 1,
+      hack: 60 - i * 1.1,
+      rawLearn: i < 12 ? 82 + (i % 10) : 0,
+    }));
+    const teams = buildFinalsTeams(makeRows(specs));
+    const model = buildFinalsPredictionModel(teams, 20);
+    const html = renderToStaticMarkup(
+      createElement(FinalsChartsPanel, { teams, province: '', prediction: model, onOpen: () => {} }),
+    );
+    expect(html).toContain('晋级概率 S 曲线');
+    expect(html).toContain('终榜预期区间');
+    expect(html).toContain('二维分布图');
+    expect(html).toContain('学习原始分判分走势');
+    expect(html).toContain('<svg');
+    expect(html).not.toContain('NaN');
+
+    const smallTeams = teams.slice(0, 3);
+    const insuffModel = buildFinalsPredictionModel(smallTeams, 20);
+    const insuffHtml = renderToStaticMarkup(
+      createElement(FinalsChartsPanel, { teams: smallTeams, province: '', prediction: insuffModel, onOpen: () => {} }),
+    );
+    expect(insuffHtml).toContain('出分后解锁');
+    expect(insuffHtml).toContain('二维分布图');
+    expect(insuffHtml).not.toContain('NaN');
   });
 });

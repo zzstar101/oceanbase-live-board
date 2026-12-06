@@ -29,6 +29,7 @@ import { PLAYOFF_QUESTION_ID } from '../../shared/preliminary.ts';
 import { filterByProvince, provinceStats } from '../../shared/province.ts';
 import type { Board, FinalsBoardKey, FinalsPayload, PlayoffLeaderboard } from '../../shared/types.ts';
 import { FinalsBreakdownPanel, FinalsFeedPanel } from '../components/FinalsPanels.tsx';
+import { FinalsChartsPanel } from '../components/FinalsChartsPanel.tsx';
 import { FinalsStarBar } from '../components/FinalsStarBar.tsx';
 import { FinalsTable } from '../components/FinalsTable.tsx';
 import { FinalTeamDialog } from '../components/FinalTeamDialog.tsx';
@@ -262,6 +263,7 @@ export function FinalPage() {
 
   const tabs: [FinalTab, string][] = [
     ['rank', '排行榜'],
+    ['charts', '晋级图表'],
     ['dist', '分数分布'],
     ['region', '省份与学校'],
     ['breakdown', '分数构成'],
@@ -513,6 +515,14 @@ export function FinalPage() {
                             onOpen={openTeam}
                           />
                         )
+                      )}
+                      {tab === 'charts' && (
+                        <FinalsChartsPanel
+                          teams={teams}
+                          province={search.province || ''}
+                          prediction={predictionModel}
+                          onOpen={openTeam}
+                        />
                       )}
                       {tab === 'dist' && (
                         <ScoreDist
