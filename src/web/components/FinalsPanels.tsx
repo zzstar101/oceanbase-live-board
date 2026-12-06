@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { fmtHM, fmtScore, timeAgo } from '../../shared/format.ts';
 import { FINALS_CUTOFF_RANK, type FinalsChange, type FinalsTeamRow } from '../../shared/finals.ts';
+import type { FinalsPredictionModel } from '../../shared/finals-predict.ts';
 import { filterByProvince, provinceShort } from '../../shared/province.ts';
 import { useNow } from '../lib/hooks.ts';
 import { useStars } from '../lib/stars.ts';
@@ -19,9 +20,11 @@ function medianOf(xs: number[]): number | null {
 /** 决赛「分数构成」面板：档位线、各分项均分/极值、以及初赛直通 vs 加赛晋级对比。 */
 export function FinalsBreakdownPanel({
   teams,
+  prediction,
   onOpen,
 }: {
   teams: FinalsTeamRow[];
+  prediction?: FinalsPredictionModel | null;
   onOpen: (key: string) => void;
 }) {
   const ordered = useMemo(
@@ -164,6 +167,11 @@ export function FinalsBreakdownPanel({
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <h3 className="card-title">前 {FINALS_CUTOFF_RANK} 名线附近队伍</h3>
             <Pill tone="amber">线 {fmtScore(cutoff20.totalScore, 2)} 分</Pill>
+            {prediction?.status === 'ready' && prediction.cutoffMedian != null && (
+              <Pill tone="brand">
+                预测终榜线 {fmtScore(prediction.cutoffMedian, 1)}（{fmtScore(prediction.cutoffP10, 1)}~{fmtScore(prediction.cutoffP90, 1)}）
+              </Pill>
+            )}
           </div>
           <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
             <table className="w-full min-w-[540px] text-sm">

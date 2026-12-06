@@ -1,12 +1,18 @@
-import type { ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import {
   finalsLearningRawEstimate,
   finalsTeamToRow,
   type FinalsTeamRow,
 } from '../../shared/finals.ts';
+import {
+  MIN_GRADED_TEAMS,
+  fmtProb,
+  predictFinalsTeam,
+  type FinalsPredictionModel,
+} from '../../shared/finals-predict.ts';
 import { fmtScore } from '../../shared/format.ts';
 import { toggleStar, useStars } from '../lib/stars.ts';
-import { Pill, RankBadge, StarButton } from './ui.tsx';
+import { cx, Pill, RankBadge, StarButton } from './ui.tsx';
 
 function Box({ label, value, sub }: { label: string; value: ReactNode; sub?: ReactNode }) {
   return (
@@ -24,10 +30,19 @@ const QUAL_PILL: Record<FinalsTeamRow['qualPath'], { label: string; tone: 'brand
   unknown: null,
 };
 
-/** 决赛队伍详情弹窗：120 分构成、性能/Prompt 原始分与子榜名次、初赛/加赛晋级履历。 */
-export function FinalTeamDialog({ team, onClose }: { team: FinalsTeamRow | null; onClose: () => void }) {
+/** 决赛队伍详情弹窗：120 分构成、性能/Prompt 原始分与子榜名次、前 20 实时晋级预测、初赛/加赛晋级履历。 */
+export function FinalTeamDialog({
+  team,
+  prediction,
+  onClose,
+}: {
+  team: FinalsTeamRow | null;
+  prediction?: FinalsPredictionModel | null;
+  onClose: () => void;
+}) {
   const { isStarred } = useStars();
   const starRow = team ? finalsTeamToRow(team, 'total') : null;
+  const pred = useMemo(() => (team && prediction ? predictFinalsTeam(prediction, team) : null), [prediction, team]);
 
   const open = (d: HTMLDialogElement | null) => {
     if (d && !d.open) {
@@ -143,6 +158,131 @@ export function FinalTeamDialog({ team, onClose }: { team: FinalsTeamRow | null;
                 </div>
               </section>
             </div>
+
+            {prediction && (
+              <section className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold">前 {prediction.cutoffRank} 实时晋级预测</h3>
+                  <Pill tone={pred?.status === 'finalized' ? 'green' : pred ? 'brand' : 'amber'}>
+                    {pred?.status === 'finalized'
+                      ? '全员已出分'
+                      : pred
+                        ? `已出 ${prediction.gradedCount}/${prediction.totalTeams} 队`
+                        : '样本不足'}
+                  </Pill>
+                </div>
+
+                {prediction.status === 'insufficient' ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    当前已出 {prediction.gradedCount} 队学习分，至少 {MIN_GRADED_TEAMS} 队出分后开启实时预测。
+                  </p>
+                ) : pred ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                      <Box
+                        label={`进前 ${pred.cutoffRank} 概率（含并列）`}
+                        value={fmtProb(pred.probTopK)}
+                        sub={
+                          pred.status === 'ready'
+                            ? `均值区间 ${fmtProb(pred.probLow)} ~ ${fmtProb(pred.probHigh)}`
+                            : '全员已出分'
+                        }
+                      />
+                      <Box
+                        label={`不靠并列稳前 ${pred.cutoffRank}`}
+                        value={fmtProb(pred.probStrictTopK)}
+                        sub={`输掉同分仍在前 ${pred.cutoffRank}`}
+                      />
+                      <Box
+                        label="预计最终名次"
+                        value={`#${pred.expectedRank.toFixed(1)}`}
+                        sub={`预测前 ${pred.cutoffRank} 线 ${fmtScore(prediction.cutoffMedian, 1)}`}
+                      />
+                      {pred.isGraded ? (
+                        <Box
+                          label="容错名额"
+                          value={`${Math.max(0, pred.maxAllowedContenders)} 队`}
+                          sub={`已出分领先 ${pred.fixedAbove} 队 · 威胁 ${pred.contenders.length} 队`}
+                        />
+                      ) : (
+                        <Box
+                          label={`冲前 ${pred.cutoffRank} 门槛`}
+                          value={
+                            pred.needRawFor50 == null
+                              ? '极难'
+                              : pred.needRawFor50 === 0
+                                ? '已稳'
+                                : `原始 ≥ ${pred.needRawFor50}`
+                          }
+                          sub={`折算学习 ≥ ${pred.needRawFor50 == null ? '—' : fmtScore(pred.needRawFor50 * 0.4, 1)}`}
+                        />
+                      )}
+                    </div>
+
+                    {pred.rankDist.some((x) => x.prob >= 0.01) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs text-slate-500 dark:text-slate-400">名次分布：</span>
+                        {pred.rankDist
+                          .filter((x) => x.prob >= 0.01)
+                          .map((x) => (
+                            <span
+                              key={x.rank}
+                              className={cx(
+                                'badge num text-[11px]',
+                                x.rank <= pred.cutoffRank
+                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+                              )}
+                            >
+                              #{x.rank} {fmtProb(x.prob)}
+                            </span>
+                          ))}
+                      </div>
+                    )}
+
+                    {pred.isGraded && pred.status === 'ready' && pred.contenders.length > 0 && (
+                      <div className="max-h-52 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-700">
+                        <table className="w-full text-xs">
+                          <thead className="sticky top-0 bg-slate-50 text-left text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                            <tr className="border-b border-slate-200 dark:border-slate-700">
+                              <th className="px-2.5 py-1.5 font-medium">未出分威胁队</th>
+                              <th className="px-2.5 py-1.5 text-right font-medium">黑客松分</th>
+                              <th className="px-2.5 py-1.5 text-right font-medium">反超需原始分</th>
+                              <th className="px-2.5 py-1.5 text-right font-medium">反超概率</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {pred.contenders.map((c) => (
+                              <tr key={c.key} className="border-b border-slate-100 last:border-0 dark:border-slate-800">
+                                <td className="max-w-[11rem] truncate px-2.5 py-1.5 font-medium" title={c.school ? `${c.name}（${c.school}）` : c.name}>
+                                  {c.name}
+                                </td>
+                                <td className="num px-2.5 py-1.5 text-right text-slate-600 dark:text-slate-300">
+                                  {fmtScore(c.hackathonScore, 1)}
+                                </td>
+                                <td className="num px-2.5 py-1.5 text-right text-slate-600 dark:text-slate-300">
+                                  {c.needRawScore <= 0 ? '已领先' : `>${c.needRawScore}`}
+                                </td>
+                                <td className="num px-2.5 py-1.5 text-right font-medium text-slate-800 dark:text-slate-200">
+                                  {fmtProb(c.pBeat)}
+                                  {c.pTie >= 0.005 && (
+                                    <span className="ml-1 text-[10px] font-normal text-slate-400">含平 {fmtProb(c.pTie)}</span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    <p className="text-[11px] leading-relaxed text-slate-400">
+                      模型按已出分 {prediction.gradedCount}/{prediction.totalTeams} 队（均 {fmtScore(prediction.meanRaw, 1)} · σ {fmtScore(prediction.stdRaw, 1)}）建立高斯 KDE 并用精确泊松二项 DP 计算，仅针对线上 120 分实时榜（不含线下答辩），每 15 秒随榜单自动更新。
+                    </p>
+                  </div>
+                ) : null}
+              </section>
+            )}
 
             {(team.preliminaryRank != null || team.playoffRank != null) && (
               <div className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">

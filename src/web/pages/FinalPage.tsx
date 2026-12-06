@@ -23,6 +23,7 @@ import {
   type FinalsChange,
   type FinalsTeamRow,
 } from '../../shared/finals.ts';
+import { buildFinalsPredictionModel } from '../../shared/finals-predict.ts';
 import { fmtScore, fmtTime, timeAgo } from '../../shared/format.ts';
 import { PLAYOFF_QUESTION_ID } from '../../shared/preliminary.ts';
 import { filterByProvince, provinceStats } from '../../shared/province.ts';
@@ -167,6 +168,7 @@ export function FinalPage() {
     [initialSnap, playoffBoard],
   );
   const teams = useMemo(() => buildFinalsTeams(lb?.rows ?? [], teamMeta), [lb?.rows, teamMeta]);
+  const predictionModel = useMemo(() => buildFinalsPredictionModel(teams, FINALS_CUTOFF_RANK), [teams]);
 
   useEffect(() => {
     if (!published || !teams.length) return;
@@ -396,7 +398,7 @@ export function FinalPage() {
               </div>
             ) : (
               <>
-                <FinalsStarBar teams={teams} onOpen={openTeam} />
+                <FinalsStarBar teams={teams} prediction={predictionModel} onOpen={openTeam} />
 
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                   <Stat
@@ -540,7 +542,13 @@ export function FinalPage() {
                           />
                         )
                       )}
-                      {tab === 'breakdown' && <FinalsBreakdownPanel teams={provinceRows} onOpen={openTeam} />}
+                      {tab === 'breakdown' && (
+                        <FinalsBreakdownPanel
+                          teams={provinceRows}
+                          prediction={search.province ? null : predictionModel}
+                          onOpen={openTeam}
+                        />
+                      )}
                     </div>
                   </section>
 
@@ -561,7 +569,7 @@ export function FinalPage() {
       </main>
       <Footer />
       <StarPrompt />
-      {selectedTeam && <FinalTeamDialog team={selectedTeam} onClose={() => setSearch({ team: undefined })} />}
+      {selectedTeam && <FinalTeamDialog team={selectedTeam} prediction={predictionModel} onClose={() => setSearch({ team: undefined })} />}
     </div>
   );
 }
