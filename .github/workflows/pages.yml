@@ -1,6 +1,8 @@
 name: Build and deploy to GitHub Pages
 
-# 赛后归档模式：停止定时抓取上游，仅在推送 main 或手动触发时构建静态告别页。
+# 每 10 分钟重新抓一次上游榜单并重新部署：页面是纯静态的，
+# 浏览器无法直连 openwebapi.oceanbase.com（非 oceanbase Origin 一律 403），
+# 所以抓取只能在 CI 里做。页面优先连 Cloudflare Worker 的实时接口，连不上才用这份快照。
 on:
   push:
     branches: [main]
@@ -33,7 +35,7 @@ jobs:
       - name: Test
         run: bun test
 
-      - name: Build static farewell page
+      - name: Build frontend + fetch snapshot (camp 21, all boards)
         run: bun run build:pages
 
       - uses: actions/configure-pages@v6
